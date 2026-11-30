@@ -136,6 +136,12 @@ def render_home():
           "랜덤 숫자의 홀수/짝수 여부를 맞히는 게임",
       ),
       ("🪙 동전 던지기", "coin", "game_coin", "동전의 앞면과 뒷면을 예측하는 게임"),
+      (
+          "🏆 야추 다이스",
+          "yacht",
+          "game_yacht",
+          "[임시 테스트] 주사위 5개 조합으로 12개 족보를 채우는 게임",
+      ),
   ]
 
   # 4열 x 2행 그리드 카드 레이아웃으로 출력 (카드 내 버튼 클릭 시 즉시 게임 실행)
@@ -153,8 +159,8 @@ def render_home():
           ready = is_module_ready(mod_name)
           st.caption("✅ 플레이 가능" if ready else "🚧 준비 중")
 
-          # JSON에 기록된 전적 및 최고 기록 표시
-          rec = summary[key]
+          # JSON에 기록된 전적 및 최고 기록 표시 (임시 연결된 신규 게임도 에러 없이 표시)
+          rec = summary.get(key, {"played": 0, "wins": 0, "best_score": None})
           best = (
               f" | 최고: {rec['best_score']}"
               if rec["best_score"] is not None
@@ -254,6 +260,7 @@ def main():
       ),
       "🎲 홀짝 맞추기": load_module_runner("game_oddeven", "홀짝 맞추기"),
       "🪙 동전 던지기": load_module_runner("game_coin", "동전 던지기"),
+      "🏆 야추 다이스": load_module_runner("game_yacht", "야추 다이스"),
       "📊 통합 통계 대시보드": load_module_runner(
           "dashboard", "통합 통계 대시보드"
       ),
