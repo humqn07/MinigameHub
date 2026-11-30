@@ -269,10 +269,30 @@ def render_game_cards_grid(summary_records):
                     st.progress(진행률_값)
 
 
+def get_chart_text_color():
+    """
+    현재 Streamlit 화면 테마(라이트/다크 모드)를 감지해 막대 위 숫자 라벨 색상을 반환하는 함수입니다.
+    Altair의 mark_text 기본 색상이 검은색(#000000)으로 고정되어 다크 모드에서 어둡게 묻히는 문제를 방지합니다.
+
+    매개변수:
+        없음
+
+    반환값:
+        문자열: 다크 모드일 때 밝은 흰색 계열('#F8FAFC'), 라이트 모드일 때 진한 남회색('#1E293B') 색상 코드
+    """
+    현재_테마 = getattr(st.context, "theme", None)
+    테마_종류 = getattr(현재_테마, "type", None) if 현재_테마 is not None else None
+    if 테마_종류 is None:
+        테마_종류 = st.get_option("theme.base")
+    if 테마_종류 == "dark":
+        return "#F8FAFC"
+    return "#1E293B"
+
+
 def render_bar_charts(summary_records):
     """
     8종 게임 각각의 시도 횟수와 승률을 Altair 인터랙티브 막대 차트(2열 카드)로 그리는 함수입니다.
-    Streamlit 기본 테마(theme='streamlit')를 사용해 라이트/다크 모드와 글꼴이 UI에 자연스럽게 맞춰집니다.
+    Streamlit 기본 테마(theme='streamlit')와 현재 테마 감지 색상을 함께 사용해 다크 모드 가독성을 보장합니다.
 
     매개변수:
         summary_records (리스트): 8종 게임의 정제된 통계 딕셔너리 목록
@@ -282,6 +302,7 @@ def render_bar_charts(summary_records):
     """
     차트_데이터프레임 = pd.DataFrame(summary_records)
     게임_순서 = [항목["짧은이름"] for 항목 in summary_records]
+    라벨_색상 = get_chart_text_color()
 
     # 마우스를 올렸을 때 표시할 공통 인터랙티브 툴팁(상세 정보 말풍선) 정의
     공통_툴팁 = [
@@ -321,10 +342,10 @@ def render_bar_charts(summary_records):
                     tooltip=공통_툴팁,
                 )
             )
-            # 막대 위쪽에 정확한 횟수 숫자를 표시 (색상을 고정하지 않아 라이트/다크 모드에 자동 적응)
+            # 막대 위쪽에 정확한 횟수 숫자를 현재 테마(라이트/다크)에 맞는 대비 색상으로 선명하게 표시
             시도_텍스트 = (
                 alt.Chart(차트_데이터프레임)
-                .mark_text(dy=-8, fontSize=11, fontWeight="bold")
+                .mark_text(dy=-9, fontSize=12, fontWeight="bold", color=라벨_색상)
                 .encode(
                     x=alt.X("짧은이름:N", sort=게임_순서),
                     y=alt.Y("시도 횟수:Q"),
@@ -358,7 +379,7 @@ def render_bar_charts(summary_records):
             )
             승률_텍스트 = (
                 alt.Chart(차트_데이터프레임)
-                .mark_text(dy=-8, fontSize=11, fontWeight="bold")
+                .mark_text(dy=-9, fontSize=12, fontWeight="bold", color=라벨_색상)
                 .encode(
                     x=alt.X("짧은이름:N", sort=게임_순서),
                     y=alt.Y("승률:Q"),
