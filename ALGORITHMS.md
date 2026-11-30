@@ -197,13 +197,13 @@ flowchart TD
      - `dm.GAME_KEYS` 순서대로 8종 게임의 시도·승리·패배(`max(played - wins, 0)`)와 0나눗셈 방지 승률(`(wins / played) * 100.0`)을 계산 ($O(G)$, $G=8$).
      - `best_score`가 `None`이면 `"기록 없음"`, 정수면 정수 표기, 소수점이 있으면 소수 둘째 자리로 포맷팅.
      - 4열 × 2행 테두리 카드 그리드에 게임별 성적과 `st.progress` 승률 바를 출력.
-  3. **OS별 한글 폰트 자동 감지 및 라이트/다크 테마 동기화 (`configure_matplotlib_korean_font`, `get_streamlit_chart_theme`, `apply_chart_theme`):**
-     - `platform.system()`과 `matplotlib.font_manager` 설치 폰트 집합을 교차 비교해 OS별 한글 폰트를 자동 적용하고, 미지원 환경에서는 영문 키 라벨로 폴백.
-     - `st.context.theme.type`으로 Streamlit의 실제 라이트/다크 모드를 감지해 도화지·축 배경색(`#FFFFFF` / `#0E1117`), 글자색, 격자선, 범례 색상을 동적으로 동기화.
-  4. **NumPy 통합 지표 및 Matplotlib 막대·통합 산점도/추세선 차트 (`render_bar_charts`, `render_combined_scatter_line_chart`):**
-     - `np.sum()`과 `np.argmax()`로 총 시도·총 승리·평균 승률·최다 시도/최고 승률 게임을 계산해 4열 KPI 카드와 Pandas 비교 요약표를 출력.
-     - `render_bar_charts`: `plt.subplots(1, 2)`로 게임별 시도 횟수(정수 눈금 `MaxNLocator(integer=True)`)·승률 막대 차트를 나란히 출력.
-     - `render_combined_scatter_line_chart`: 8종 게임을 `(시도 횟수, 승률)` 오름차순으로 정렬해 점선 추세 연결선(`plot`)과 게임별 고유 색상·마커 산점도(`scatter`) 및 외부 범례를 결합 시각화 ($O(G \log G)$).
+  3. **NumPy 통합 지표 및 Pandas 비교 요약표 (`render_overall_summary_section`):**
+     - `np.sum()`으로 총 시도·총 승리 합계를 구하고, `np.argmax(시도_배열)`로 최다 시도 게임을 탐지.
+     - `np.where(시도_배열 > 0, 승률_배열, -1.0)`로 최소 1회 이상 플레이한 게임 중에서만 최고 승률 게임을 정확히 선정해 4열 KPI 카드와 Pandas 비교 요약표를 출력.
+  4. **Altair 인터랙티브 차트 및 네이티브 테마 동기화 (`render_bar_charts`, `render_combined_scatter_line_chart`):**
+     - `st.container(border=True)` 카드 내부에 `st.altair_chart(..., theme="streamlit")`를 사용해 별도의 폰트·색상 분기 없이 라이트/다크 모드 및 한글 웹 폰트를 네이티브로 자동 동기화.
+     - `render_bar_charts`: 2열 카드에 게임별 시도 횟수(정수 눈금 `tickMinStep=1`)·승률(%) 막대 차트 + 수치 레이어(`mark_text`) + 상세 호버 툴팁 출력.
+     - `render_combined_scatter_line_chart`: 8종 게임을 `(시도 횟수, 승률)` 오름차순으로 정렬해 `order="연결순서:Q"` 기반 점선 추세 연결선(`mark_line`)과 게임별 고유 색상·Altair 마커 산점도(`mark_point`) + 오른쪽 범례를 결합 시각화 ($O(G \log G)$).
   5. **최근 플레이 로그 10건 정렬 (`render_overall_summary_section`):**
      - `(timestamp, 원본 인덱스)` 내림차순 정렬 후 상위 10건을 Pandas DataFrame으로 출력 ($O(N \log N)$).
 
