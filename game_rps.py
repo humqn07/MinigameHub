@@ -1,11 +1,11 @@
 import random  # 패시브 확률 판정 및 천리안 제외 패 무작위 선택용 기본 모듈
 import numpy as np  # 가중 확률 기반 승/무/패 추첨을 위한 라이브러리
-import streamlit as st  # 웹 UI 구성을 위한 스트림릿 라이브러리
+import streamlit as st  # 웹 화면 UI 구성을 위한 스트림릿 라이브러리
 import data_manager as dm  # 프로젝트 공용 JSON 전적 기록 관리 모듈
 
 # ==============================================================================
 # [상점 및 업그레이드 데이터 명세]
-# 영구 패시브 9종과 일회성 전략 아이템 4종의 설정을 딕셔너리로 구조화합니다.
+# 영구 패시브 10종과 일회성 전략 아이템 4종의 설정을 딕셔너리로 구조화합니다.
 # ==============================================================================
 UPGRADE_CONFIG = {
     "passives": {
@@ -59,9 +59,18 @@ UPGRADE_CONFIG = {
         },
         "god_lv": {
             "name": "👑 가위바위보의 신",
-            "desc": "[해금 조건: 가위·바위·보 연마 모두 레벨 5] 전 패 승률 +20% 및 승리 포인트 2배!",
+            "desc": "[해금 조건: 가위·바위·보 연마 모두 Lv.5] 전 패 승률 +20% 및 승리 포인트 2배!",
             "max_lv": 1,
             "costs": [500],
+        },
+        "infinite_lv": {
+            "name": "🌌 무한한 성장",
+            "desc": (
+                "[해금 조건: 가위바위보의 신 Lv.1] Lv.1~9 전 패 승률 +1%씩 증가 | "
+                "Lv.10 초월 시 최종 승률 90.00% + 포인트 10배 + 전략 아이템 무료!"
+            ),
+            "max_lv": 10,
+            "costs": [1000, 1500, 2200, 3000, 4000, 5200, 6500, 8000, 10000, 15000],
         },
     },
     "items": {
@@ -77,18 +86,18 @@ UPGRADE_CONFIG = {
         },
         "bribe": {
             "name": "📜 심판 매수",
-            "desc": "이번 판 기본 결과가 무승부일 경우 무조건 '승리'로 판정을 변경합니다.",
+            "desc": "이번 판 확률 추첨에서 순수하게 비겼을 경우 무조건 '승리'로 판정을 변경합니다.",
             "base_cost": 25,
         },
         "double_bet": {
             "name": "🎲 더블 베팅",
-            "desc": "이번 판 승리 시 최종 포인트 2배! 단, 패배 시 보유 포인트에서 30 P가 차감됩니다.",
-            "base_cost": 30,
+            "desc": "승리 시 최종 획득 포인트 3배! 단, 패배 시 전술적 후퇴가 무시되고 연승이 초기화됩니다.",
+            "base_cost": 20,
         },
     },
 }
 
-# 가위, 바위, 보 기본 패 목록과 화면 출력용 이모지 매핑
+# 가위, 바위, 보 기본 패 목록 및 화면 출력용 이모지 매핑
 MOVES = ["가위", "바위", "보"]
 MOVE_EMOJI = {"가위": "✂️ 가위", "바위": "✊ 바위", "보": "🖐️ 보"}
 
@@ -96,21 +105,21 @@ MOVE_EMOJI = {"가위": "✂️ 가위", "바위": "✊ 바위", "보": "🖐️
 def init_rps_state():
     """
     성장형 가위바위보 게임에 필요한 모든 상태 변수를 스트림릿 세션에 안전하게 초기화하는 함수입니다.
-    로비나 다른 게임 메뉴로 이동했다가 다시 돌아와도 포인트, 연승, 강화 레벨이 초기화되지 않도록
-    세션 상태에 해당 키가 없는 경우에만 초기값을 할당합니다.
+    다른 미니게임이나 로비로 이동했다가 다시 돌아와도 기존 포인트, 연승, 강화 레벨이 유지되도록
+    세션 상태에 해당 키가 없을 때만 기본값을 할당합니다.
     """
-    # 기본 재화, 연승 횟수(rps_streak), 직전 라운드 결과 초기화
+    # 기본 재화, 연승 횟수(rps_streak), 직전 라운드 결과, 천리안 제외 패 초기화
     default_states = {
-        "rps_points": 0,                  # 현재 보유 포인트
-        "rps_streak": 0,                  # 현재 연승 횟수 (기존 프로젝트 키 이름과 통일)
-        "rps_last_result": None,          # 직전 라운드 결과 요약 정보
-        "rps_clairvoyance_excluded": None,  # 천리안 발동 시 컴퓨터가 안 낼 패 저장
+        "rps_points": 0,                    # 현재 보유 포인트
+        "rps_streak": 0,                    # 현재 연승 횟수 (기존 프로젝트 규격과 동일)
+        "rps_last_result": None,            # 직전 라운드 결과 요약 정보
+        "rps_clairvoyance_excluded": None,  # 천리안으로 제외된 컴퓨터 패
     }
     for key, val in default_states.items():
         if key not in st.session_state:
             st.session_state[key] = val
 
-    # 영구 패시브 9종 레벨 초기화 (기본 0레벨)
+    # 영구 패시브 10종(무한한 성장 포함) 레벨 초기화 (기본 0레벨)
     for passive_key in UPGRADE_CONFIG["passives"]:
         state_key = f"rps_{passive_key}"
         if state_key not in st.session_state:
@@ -125,10 +134,10 @@ def init_rps_state():
 
 def get_move_probabilities(move: str):
     """
-    플레이어가 선택한 패(가위/바위/보)의 현재 강화 레벨과 신 패시브 해금 여부를 계산하여
-    [승리 확률, 무승부 확률, 패배 확률] 튜플을 반환하는 함수입니다.
+    플레이어가 선택한 패(가위/바위/보)의 현재 강화 레벨, 신 패시브, 무한한 성장 레벨을 반영하여
+    [승리 확률, 무승부 확률, 패배 확률] 튜플을 계산하는 함수입니다.
+    부동소수점 오차나 합계 초과로 인한 넘파이 오류를 막기 위해 승률 상한선을 0.90으로 고정합니다.
     """
-    # 패별 강화 레벨 키 매핑
     lv_key_map = {
         "가위": "rps_scissors_lv",
         "바위": "rps_rock_lv",
@@ -136,56 +145,64 @@ def get_move_probabilities(move: str):
     }
     move_lv = st.session_state[lv_key_map[move]]
     god_lv = st.session_state["rps_god_lv"]
+    infinite_lv = st.session_state["rps_infinite_lv"]
 
-    # 기본 승률은 1/3 (약 33.33%)
+    # 1. 기본 승률 (1/3 = 약 33.33%)
     base_win = 1.0 / 3.0
-    # 해당 패 연마 레벨당 +4% (최대 Lv.5 = +20%)
+    # 2. 선택한 패 연마 보너스 (레벨당 +4%, 최대 +20%)
     lv_bonus = move_lv * 0.04
-    # [가위바위보의 신] 해금 시 모든 패 승률 추가 +20% (최종 최대 승률 73.33%)
+    # 3. [가위바위보의 신] 해금 보너스 (+20%)
     god_bonus = 0.20 if god_lv >= 1 else 0.0
+    # 4. [무한한 성장] 보너스 (Lv.1~9는 레벨당 +1%, Lv.10 초월 시 +16.67%로 최종 90.00% 달성)
+    if infinite_lv >= 10:
+        infinite_bonus = 0.1667
+    else:
+        infinite_bonus = infinite_lv * 0.01
 
-    # 최종 승리 확률 계산
-    p_win = base_win + lv_bonus + god_bonus
-    # 남은 확률을 무승부와 패배에 균등하게 차감 배분하여 총합이 정확히 1.0이 되도록 정규화
-    remaining = 1.0 - p_win
+    # 최종 승리 확률 계산 및 상한선(0.90) 고정 안전장치 적용
+    raw_win = base_win + lv_bonus + god_bonus + infinite_bonus
+    p_win = min(0.90, raw_win)
+
+    # 남은 확률을 무승부와 패배에 균등 분배하고 마지막 항에서 잔차를 보정해 총합 1.0 보장
+    remaining = max(0.0, 1.0 - p_win)
     p_draw = remaining / 2.0
-    p_lose = remaining / 2.0
+    p_lose = max(0.0, 1.0 - p_win - p_draw)
 
     return p_win, p_draw, p_lose
 
 
 def get_discounted_item_cost(item_key: str) -> int:
     """
-    [상인의 협상] 패시브 레벨(레벨당 10% 할인, 최대 50%)을 적용해
-    일회성 전략 아이템의 최종 구매 가격을 소수점 버림 정수로 반환하는 함수입니다.
+    일회성 전략 아이템의 최종 구매 가격을 계산하는 함수입니다.
+    [무한한 성장] Lv.10 초월 달성 시 모든 일회성 전략 아이템을 무료(0 P)로 제공하며,
+    그 외에는 [상인의 협상] 레벨(레벨당 10% 할인, 최대 50%)을 소수점 버림 정수로 적용합니다.
     """
+    if st.session_state["rps_infinite_lv"] >= 10:
+        return 0
+
     base_cost = UPGRADE_CONFIG["items"][item_key]["base_cost"]
     discount_lv = st.session_state["rps_discount_lv"]
-    # 부동소수점 오차를 피하기 위해 정수 나눗셈으로 소수점 버림 계산
+    # 부동소수점 오차 방지를 위해 정수 나눗셈으로 소수점 버림 계산
     return (base_cost * (10 - discount_lv)) // 10
 
 
 def get_cpu_move_from_result(player_move: str, result: str) -> str:
     """
-    플레이어가 낸 패와 추첨된 기본 승/무/패 결과를 바탕으로
-    논리적으로 모순이 없는 컴퓨터의 패를 역산해 반환하는 함수입니다.
+    플레이어의 패와 확률 추첨으로 결정된 승/무/패 결과를 바탕으로
+    논리적 모순이 없는 컴퓨터의 패를 역산해 반환하는 함수입니다.
     """
     idx = MOVES.index(player_move)
     if result == "draw":
-        # 무승부는 플레이어와 동일한 패
         return player_move
     elif result == "win":
-        # 플레이어가 승리하려면 컴퓨터는 한 칸 이전 패를 내야 함
         return MOVES[(idx - 1) % 3]
     else:
-        # 플레이어가 패배하려면 컴퓨터는 한 칸 다음 패를 내야 함
         return MOVES[(idx + 1) % 3]
 
 
 def get_result_between_moves(player_move: str, cpu_move: str) -> str:
     """
-    두 패를 비교하여 기본 결과('win', 'draw', 'lose')를 반환하는 보조 함수입니다.
-    천리안 사용 시 컴퓨터가 낼 수 있는 후보 패의 결과를 계산할 때 사용합니다.
+    두 패의 상성을 비교하여 기본 승패('win', 'draw', 'lose')를 반환하는 보조 함수입니다.
     """
     if player_move == cpu_move:
         return "draw"
@@ -198,12 +215,12 @@ def get_result_between_moves(player_move: str, cpu_move: str) -> str:
 
 def play_rps_round(player_move: str):
     """
-    가위/바위/보 버튼 클릭 시 1판을 진행하는 핵심 로직 함수입니다.
+    가위/바위/보 버튼 클릭 시 1라운드를 진행하는 핵심 로직 함수입니다.
     1) 확률 기반 기본 승/무/패 추첨 (천리안 활성 시 제외 패를 뺀 2개 결과만 정규화 추첨)
-    2) 무승부 -> [심판 매수] 아이템 -> [비기는 기술] 패시브 순 판정
-    3) 패배 -> [방패] 아이템 -> [전술적 후퇴] 패시브 순 판정
-    4) 포인트/연승 정산 및 소모품 자동 소모
-    5) data_manager.record_game_result() 호출로 대시보드 및 JSON 동기화
+    2) 판정 분리: 순수 무승부(base_result == "draw")일 때만 [심판 매수] 또는 [비기는 기술] 체크
+    3) 기본 패배(base_result == "lose")일 때 [방패] 체크
+    4) 최종 결과에 따른 포인트/연승/더블 베팅 페널티 정산 및 아이템 소모
+    5) data_manager.record_game_result() 호출로 대시보드와 JSON 파일 동기화
     """
     logs = []
 
@@ -211,34 +228,36 @@ def play_rps_round(player_move: str):
     p_win, p_draw, p_lose = get_move_probabilities(player_move)
     prob_map = {"win": p_win, "draw": p_draw, "lose": p_lose}
 
-    # 2. [천리안] 보유 여부에 따른 확률 추첨
+    # 2. [천리안] 사용 여부에 따른 기본 결과 추첨
     excluded_move = st.session_state["rps_clairvoyance_excluded"]
     if st.session_state["rps_item_clairvoyance"] and excluded_move is not None:
-        # 공개된 '안 낼 패'를 제외한 나머지 2개 패에 대응하는 결과만 후보로 제한
+        # 공개된 '안 낼 패'를 제외한 나머지 2개 패에 대응하는 결과만 추첨 후보로 제한
         possible_cpu_moves = [m for m in MOVES if m != excluded_move]
         valid_outcomes = [get_result_between_moves(player_move, cm) for cm in possible_cpu_moves]
         valid_probs = [prob_map[out] for out in valid_outcomes]
-        # 유효한 2개 결과 확률의 합이 1.0이 되도록 정규화
+
+        # 부동소수점 오차로 합계 오류가 나지 않도록 첫 번째 확률을 계산한 뒤 두 번째 확률을 (1 - p0)로 고정
         total_valid = sum(valid_probs)
-        normalized_probs = [p / total_valid for p in valid_probs]
+        p0 = valid_probs[0] / total_valid
+        normalized_probs = [p0, max(0.0, 1.0 - p0)]
         base_result = str(np.random.choice(valid_outcomes, p=normalized_probs))
         logs.append(
             f"🔮 **[천리안]** 적용: 컴퓨터는 [{MOVE_EMOJI[excluded_move]}]를 내지 않았습니다."
         )
     else:
-        # 일반 판정: 전체 승/무/패 확률로 추첨
+        # 일반 추첨: 총합 1.0이 보장된 확률 배열로 추첨
         base_result = str(np.random.choice(["win", "draw", "lose"], p=[p_win, p_draw, p_lose]))
 
-    # 추첨 결과에 맞춰 컴퓨터가 낸 실제 패를 역산
+    # 추첨 결과에 맞춰 컴퓨터의 실제 패를 역산
     cpu_move = get_cpu_move_from_result(player_move, base_result)
     final_result = base_result
 
-    # 3. 판정 우선순위에 따른 아이템 및 패시브 발동 체크
+    # 3. 판정 우선순위 및 [방패 + 심판 매수] 판정 분리 처리
     if base_result == "draw":
-        # 무승부일 경우: [심판 매수] 아이템 보유 시 무조건 승리로 변경
+        # 반드시 확률 추첨으로 처음부터 순수하게 비겼을 때만 [심판 매수] 발동 가능
         if st.session_state["rps_item_bribe"]:
             final_result = "win"
-            logs.append("📜 **[심판 매수]** 발동! 무승부가 **승리**로 변경되었습니다.")
+            logs.append("📜 **[심판 매수]** 발동! 순수 무승부가 **승리**로 변경되었습니다.")
         else:
             # 미보유 시 [비기는 기술] 패시브 확률 체크 (레벨당 +5%)
             draw_to_win_lv = st.session_state["rps_draw_to_win_lv"]
@@ -251,15 +270,15 @@ def play_rps_round(player_move: str):
                     )
 
     elif base_result == "lose":
-        # 패배일 경우: [방패] 아이템 보유 시 무승부로 변경 (연승 유지)
+        # 기본 판정이 패배일 경우 [방패] 아이템 보유 시 무승부로 변경 (심판 매수로 연쇄 전환되지 않음)
         if st.session_state["rps_item_shield"]:
             final_result = "draw"
-            logs.append("🛡️ **[방패]** 발동! 패배를 막아내어 **무승부**로 변경되었습니다. (연승 유지)")
+            logs.append("🛡️ **[방패]** 발동! 패배를 방어하여 **무승부**로 변경되었습니다. (연승 유지)")
 
-    # 4. 최종 결과에 따른 포인트 및 연승 정산
+    # 4. 최종 결과에 따른 포인트 보상, 연승, 더블 베팅 리스크 정산
     earned_points = 0
     point_breakdown = []
-    streak_kept_by_passive = False
+    double_bet_active = st.session_state["rps_item_double_bet"]
 
     if final_result == "win":
         # 승리 시 연승 +1 증가
@@ -287,7 +306,7 @@ def play_rps_round(player_move: str):
             balance_pt = balance_lv * 6
             point_breakdown.append(f"균형의 수호자 +{balance_pt} P")
 
-        # 기본 + 패시브 합산 포인트 계산
+        # 기본 + 패시브 합산
         total_gain = base_pt + streak_pt + balance_pt
 
         # [가위바위보의 신] 해금 시 획득 포인트 2배
@@ -295,46 +314,51 @@ def play_rps_round(player_move: str):
             total_gain *= 2
             point_breakdown.append("👑 가위바위보의 신 (x2배)")
 
-        # [더블 베팅] 활성화 상태에서 승리 시 최종 획득 포인트 2배
-        if st.session_state["rps_item_double_bet"]:
-            total_gain *= 2
-            point_breakdown.append("🎲 더블 베팅 (x2배)")
-            logs.append("🎲 **[더블 베팅]** 성공! 획득 포인트가 2배가 되었습니다.")
+        # [무한한 성장] Lv.10 초월 달성 시 모든 획득 포인트 10배
+        if st.session_state["rps_infinite_lv"] >= 10:
+            total_gain *= 10
+            point_breakdown.append("🌌 무한한 성장 MAX (x10배)")
+
+        # [더블 베팅] 리메이크: 승리 시 최종 획득 포인트 3배
+        if double_bet_active:
+            total_gain *= 3
+            point_breakdown.append("🎲 더블 베팅 (x3배)")
+            logs.append("🎲 **[더블 베팅]** 대성공! 최종 획득 포인트가 **3배**가 되었습니다.")
 
         earned_points = total_gain
         st.session_state["rps_points"] += earned_points
 
     elif final_result == "draw":
-        # 무승부 시 포인트 증감 없이 기존 연승 유지
-        if st.session_state["rps_item_double_bet"]:
-            logs.append("🎲 **[더블 베팅]** 무승부로 끝나 포인트 증감 없이 종료되었습니다.")
+        # 무승부 시 포인트 증감 없이 연승 유지
+        if double_bet_active:
+            logs.append("🎲 **[더블 베팅]** 무승부로 끝나 연승과 포인트 변동 없이 종료되었습니다.")
 
     else:
-        # 최종 패배 확정 시: [전술적 후퇴] 패시브 확률 체크하여 연승 유지 여부 결정
-        keep_lv = st.session_state["rps_keep_streak_lv"]
-        if st.session_state["rps_streak"] > 0 and keep_lv > 0:
-            chance = keep_lv * 0.05
-            if random.random() < chance:
-                streak_kept_by_passive = True
-                logs.append(
-                    f"🏳️ **[전술적 후퇴]** 발동! ({int(chance * 100)}% 확률) 패배했지만 "
-                    f"{st.session_state['rps_streak']}연승을 지켜냈습니다."
-                )
-
-        # 전술적 후퇴 미발동 시 연승 초기화
-        if not streak_kept_by_passive:
-            if st.session_state["rps_streak"] > 0:
-                logs.append(f"💔 연승 기록({st.session_state['rps_streak']}연승)이 초기화되었습니다.")
+        # 최종 패배 확정 시: [더블 베팅] 활성 상태라면 전술적 후퇴를 무시하고 연승 즉시 초기화
+        if double_bet_active:
+            prev_streak = st.session_state["rps_streak"]
             st.session_state["rps_streak"] = 0
+            logs.append(
+                f"🎲 **[더블 베팅]** 실패! [전술적 후퇴]가 무효화되고 "
+                f"연승({prev_streak}연승 → 0연승)이 즉시 초기화되었습니다."
+            )
+        else:
+            # 일반 패배 시 [전술적 후퇴] 패시브 확률 체크 (레벨당 +5%)
+            streak_kept_by_passive = False
+            keep_lv = st.session_state["rps_keep_streak_lv"]
+            if st.session_state["rps_streak"] > 0 and keep_lv > 0:
+                chance = keep_lv * 0.05
+                if random.random() < chance:
+                    streak_kept_by_passive = True
+                    logs.append(
+                        f"🏳️ **[전술적 후퇴]** 발동! ({int(chance * 100)}% 확률) 패배했지만 "
+                        f"{st.session_state['rps_streak']}연승을 지켜냈습니다."
+                    )
 
-        # [더블 베팅] 활성화 상태에서 패배 시 보유 포인트 30 P 차감 (최소 0 P 유지)
-        if st.session_state["rps_item_double_bet"]:
-            before_pt = st.session_state["rps_points"]
-            after_pt = max(0, before_pt - 30)
-            lost_pt = before_pt - after_pt
-            st.session_state["rps_points"] = after_pt
-            earned_points = -lost_pt
-            logs.append(f"🎲 **[더블 베팅]** 실패! 보유 포인트에서 {lost_pt} P가 차감되었습니다.")
+            if not streak_kept_by_passive:
+                if st.session_state["rps_streak"] > 0:
+                    logs.append(f"💔 연승 기록({st.session_state['rps_streak']}연승)이 초기화되었습니다.")
+                st.session_state["rps_streak"] = 0
 
     # 5. 일회성 전략 아이템 다음 1판 자동 소모 처리
     consumed_items = []
@@ -346,7 +370,7 @@ def play_rps_round(player_move: str):
     st.session_state["rps_clairvoyance_excluded"] = None
 
     if consumed_items:
-        logs.append(f"🎒 이번 판 사용 완료 소모품: {', '.join(consumed_items)}")
+        logs.append(f"🎒 사용 완료 소모품: {', '.join(consumed_items)}")
 
     # 6. 직전 라운드 결과 요약 저장
     st.session_state["rps_last_result"] = {
@@ -359,10 +383,7 @@ def play_rps_round(player_move: str):
         "logs": logs,
     }
 
-    # 7. 기존 프로젝트 공용 데이터 관리자(data_manager)에 전적 저장
-    # - game_key="rps": 가위바위보 표준 키
-    # - is_win: 최종 승리일 때만 참(True), 무승부/패배는 거짓(False)
-    # - score: 현재 연승(rps_streak), lower_is_better=False(연승이 높을수록 최고 기록 갱신)
+    # 7. 공용 데이터 관리자(data_manager)에 승패 및 연승 기록 동기화 (무승부/패배는 False 처리)
     dm.record_game_result(
         game_key="rps",
         is_win=(final_result == "win"),
@@ -373,16 +394,15 @@ def play_rps_round(player_move: str):
 
 def render_summary():
     """
-    상단 상태 대시보드(보유 포인트, 현재 연승, 패별 총 승률, 보유 아이템 배지)를 그리는 함수입니다.
+    상단 상태 대시보드(보유 포인트, 현재 연승, 패별 적용 총 승률, 장착 중인 아이템 배지)를 출력하는 함수입니다.
     """
-    # 기존 통합 전적 정보와 성장형 게임 세션 상태를 함께 표시
     col1, col2 = st.columns(2)
     with col1:
         st.metric("💰 현재 보유 포인트", f"{st.session_state['rps_points']:,} P")
     with col2:
         st.metric("🔥 현재 연승", f"{st.session_state['rps_streak']} 연승")
 
-    # 각 패별 현재 적용 중인 총 승률 계산
+    # 각 패별 현재 적용 중인 총 승률 계산 및 표시
     win_s, _, _ = get_move_probabilities("가위")
     win_r, _, _ = get_move_probabilities("바위")
     win_p, _, _ = get_move_probabilities("보")
@@ -401,36 +421,40 @@ def render_summary():
 
     if active_badges:
         badge_text = " | ".join([f"**`{b}`**" for b in active_badges])
-        st.success(f"🎒 **보유 중인 일회성 아이템:** {badge_text}")
+        st.success(f"🎒 **장착 중인 일회성 아이템:** {badge_text}")
     else:
-        st.caption("🎒 보유 중인 일회성 아이템이 없습니다. 하단 상점에서 전략 아이템을 구매해 보세요.")
+        st.caption("🎒 장착 중인 일회성 아이템이 없습니다. 하단 상점에서 전략 아이템을 1개 구매할 수 있습니다.")
 
-    # 천리안이 활성화된 상태라면 이번 판 제외된 컴퓨터 패를 안내
+    # 천리안이 활성화된 경우 컴퓨터가 내지 않을 패 안내
     if st.session_state["rps_item_clairvoyance"] and st.session_state["rps_clairvoyance_excluded"]:
         excluded = st.session_state["rps_clairvoyance_excluded"]
-        st.warning(f"🔮 **천리안 정보:** 이번 판 컴퓨터는 **{MOVE_EMOJI[excluded]}**를 내지 않습니다!")
+        st.warning(f"🔮 **천리안 정보:** 이번 판 컴퓨터는 **{MOVE_EMOJI[excluded]}**를 절대 내지 않습니다!")
 
 
 def run():
     """
-    main.py에서 가위바위보 게임을 실행할 때 자동으로 호출하는 메인 진입점 함수입니다.
+    main.py에서 가위바위보 게임을 선택했을 때 호출되는 메인 진입점 함수입니다.
     """
-    # 모든 상태 변수를 가장 먼저 안전하게 초기화하여 KeyError를 원천 차단
+    # 모든 세션 상태 변수를 가장 먼저 안전하게 초기화
     init_rps_state()
 
-    # 사이드바 하단에 기말 발표 시연용 치트 버튼 배치
+    # 사이드바 하단에 발표 시연용 치트 버튼 2종(+500 P, +10,000 P) 배치
     with st.sidebar:
         st.divider()
-        st.caption("가위바위보 발표 시연용 도구")
+        st.caption("가위바위보 발표 시연용 치트")
         if st.button("🛠️ [시연용] +500 P 지급", key="rps_cheat_500", use_container_width=True):
             st.session_state["rps_points"] += 500
             st.toast("시연용 포인트 500 P가 지급되었습니다!", icon="🛠️")
             st.rerun()
+        if st.button("🚀 [시연용] +10,000 P 지급", key="rps_cheat_10000", use_container_width=True):
+            st.session_state["rps_points"] += 10000
+            st.toast("후반 시연용 포인트 10,000 P가 지급되었습니다!", icon="🚀")
+            st.rerun()
 
     st.header("✊ 성장형 가위바위보")
-    st.caption("승리를 할 때 마다 10포인트를 얻습니다! 승리포인트를 모아 영구 패시브를 강화하고 전략 아이템으로 연승에 도전하세요!")
+    st.caption("포인트를 모아 종결 패시브 [🌌 무한한 성장]에 도전하고 전략 아이템으로 승부하세요!")
 
-    # 1. 상단: 포인트, 연승, 승률, 보유 아이템 배지 표시
+    # 1. 상단: 포인트, 연승, 승률, 보유 아이템 배지 출력
     render_summary()
 
     st.divider()
@@ -451,7 +475,7 @@ def run():
             play_rps_round("보")
             st.rerun()
 
-    # 직전 라운드 상세 결과 출력
+    # 직전 라운드 결과 카드 및 로그 표시
     last = st.session_state["rps_last_result"]
     if last is not None:
         st.markdown("#### 📜 직전 라운드 결과")
@@ -461,17 +485,12 @@ def run():
         if last["final_result"] == "win":
             st.success(
                 f"🎉 **승리!** (나: {p_emoji} vs 컴퓨터: {c_emoji})  |  "
-                f"**+{last['earned_points']} P 획득!**"
+                f"**+{last['earned_points']:,} P 획득!**"
             )
         elif last["final_result"] == "draw":
             st.warning(f"🤝 **무승부!** (나: {p_emoji} vs 컴퓨터: {c_emoji})  |  포인트 변동 없음")
         else:
-            penalty_msg = (
-                f" | **-{abs(last['earned_points'])} P 차감**"
-                if last["earned_points"] < 0
-                else ""
-            )
-            st.error(f"💀 **패배...** (나: {p_emoji} vs 컴퓨터: {c_emoji}){penalty_msg}")
+            st.error(f"💀 **패배...** (나: {p_emoji} vs 컴퓨터: {c_emoji})")
 
         if last["point_breakdown"]:
             st.caption(f"💰 포인트 내역: {' + '.join(last['point_breakdown'])}")
@@ -483,15 +502,16 @@ def run():
 
     st.divider()
 
-    # 3. 하단: 강화 상점 (영구 능력치 강화 / 일회성 전략 아이템 탭 분리)
+    # 3. 하단: 강화 상점 (영구 능력치 강화 10종 / 일회성 전략 아이템 4종 탭 분리)
     st.subheader("🏪 강화 상점")
     tab_passive, tab_item = st.tabs(["⚡ 영구 능력치 강화", "🎒 일회성 전략 아이템"])
 
-    # 탭 1: 영구 패시브 9종 반복문 자동 생성
+    # 탭 1: 영구 패시브 10종 반복문으로 자동 렌더링
     with tab_passive:
         s_lv = st.session_state["rps_scissors_lv"]
         r_lv = st.session_state["rps_rock_lv"]
         p_lv = st.session_state["rps_paper_lv"]
+        god_lv = st.session_state["rps_god_lv"]
 
         for p_key, p_info in UPGRADE_CONFIG["passives"].items():
             state_key = f"rps_{p_key}"
@@ -515,20 +535,21 @@ def run():
                         )
                     else:
                         next_cost = p_info["costs"][cur_lv]
-                        # [가위바위보의 신] 해금 조건: 가위·바위·보 연마 모두 Lv.5 달성
+                        # 해금 조건 검사: [가위바위보의 신]은 가위·바위·보 모두 Lv.5, [무한한 성장]은 신 Lv.1
                         is_locked_god = (p_key == "god_lv") and not (s_lv == 5 and r_lv == 5 and p_lv == 5)
+                        is_locked_infinite = (p_key == "infinite_lv") and (god_lv < 1)
                         not_enough_pt = st.session_state["rps_points"] < next_cost
 
-                        if is_locked_god:
+                        if is_locked_god or is_locked_infinite:
                             st.button(
-                                f"🔒 잠김 ({next_cost} P)",
+                                f"🔒 잠김 ({next_cost:,} P)",
                                 key=f"rps_buy_{p_key}",
                                 disabled=True,
                                 use_container_width=True,
                             )
                         else:
                             if st.button(
-                                f"강화 ({next_cost} P)",
+                                f"강화 ({next_cost:,} P)",
                                 key=f"rps_buy_{p_key}",
                                 disabled=not_enough_pt,
                                 use_container_width=True,
@@ -538,11 +559,23 @@ def run():
                                 st.toast(f"{p_info['name']} Lv.{cur_lv + 1} 강화 완료!", icon="⚡")
                                 st.rerun()
 
-    # 탭 2: 일회성 전략 아이템 4종 반복문 자동 생성
+    # 탭 2: 일회성 전략 아이템 4종 (턴당 최대 1개 보유 제한 적용)
     with tab_item:
         discount_lv = st.session_state["rps_discount_lv"]
-        if discount_lv > 0:
+        infinite_lv = st.session_state["rps_infinite_lv"]
+
+        # 무료 또는 할인 상태 안내 배너 표시
+        if infinite_lv >= 10:
+            st.success("🌌 **[무한한 성장 Lv.10]** 초월 효과 적용 중: 모든 전략 아이템 **무료(0 P)**!")
+        elif discount_lv > 0:
             st.info(f"💰 **[상인의 협상]** 적용 중: 일회성 아이템 **{discount_lv * 10}% 할인!**")
+
+        # 4종 중 이미 1개라도 보유 중인지 확인하여 동시 구매 원천 차단
+        any_item_owned = any(
+            st.session_state[f"rps_item_{k}"] for k in UPGRADE_CONFIG["items"]
+        )
+        if any_item_owned:
+            st.warning("🎒 전략 아이템은 한 판에 **1개만** 장착할 수 있습니다. 이번 판을 진행한 뒤 다른 아이템을 구매하세요.")
 
         for i_key, i_info in UPGRADE_CONFIG["items"].items():
             state_key = f"rps_item_{i_key}"
@@ -553,18 +586,26 @@ def run():
             with st.container(border=True):
                 info_col, btn_col = st.columns([3, 1])
                 with info_col:
-                    price_label = (
-                        f"~~{base_cost} P~~ → **{final_cost} P**"
-                        if final_cost < base_cost
-                        else f"**{final_cost} P**"
-                    )
+                    if final_cost < base_cost:
+                        price_label = f"~~{base_cost:,} P~~ → **{final_cost:,} P**"
+                    else:
+                        price_label = f"**{final_cost:,} P**"
                     st.markdown(f"**{i_info['name']}** ({price_label})")
                     st.caption(i_info["desc"])
 
                 with btn_col:
                     if already_owned:
+                        # 현재 장착 중인 아이템 버튼 비활성화
                         st.button(
-                            "보유 중",
+                            "장착 중",
+                            key=f"rps_buy_item_{i_key}",
+                            disabled=True,
+                            use_container_width=True,
+                        )
+                    elif any_item_owned:
+                        # 다른 아이템을 이미 1개 보유 중이라면 나머지 미보유 아이템 구매 버튼 모두 비활성화
+                        st.button(
+                            "구매 불가",
                             key=f"rps_buy_item_{i_key}",
                             disabled=True,
                             use_container_width=True,
@@ -572,7 +613,7 @@ def run():
                     else:
                         not_enough_pt = st.session_state["rps_points"] < final_cost
                         if st.button(
-                            f"구매 ({final_cost} P)",
+                            f"구매 ({final_cost:,} P)",
                             key=f"rps_buy_item_{i_key}",
                             disabled=not_enough_pt,
                             use_container_width=True,
@@ -589,5 +630,5 @@ def run():
                                     icon="🔮",
                                 )
                             else:
-                                st.toast(f"{i_info['name']} 구매 완료! 다음 1판에 적용됩니다.", icon="🎒")
+                                st.toast(f"{i_info['name']} 장착 완료! 다음 1판에 적용됩니다.", icon="🎒")
                             st.rerun()
