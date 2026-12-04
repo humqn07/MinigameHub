@@ -91,6 +91,14 @@ def get_game_metadata():
             "색상": "#06D6A0",
             "마커": "wedge",
         },
+        "tetris": {
+            "아이콘": "🧱",
+            "이름": "테트리스",
+            "표시명": "🧱 테트리스",
+            "짧은이름": "테트리스",
+            "색상": "#3A86FF",
+            "마커": "arrow",
+        },
     }
 
 
@@ -250,7 +258,7 @@ def render_game_cards_grid(summary_records):
     반환값:
         없음 (게임마다 1개의 테두리 컨테이너를 생성하여 시도 횟수, 승리 횟수, 승률, 최고 기록, 진행률 바를 표시합니다.)
     """
-    st.subheader("🎮 9종 게임별 상세 성적 카드")
+    st.subheader("🎮 10종 게임별 상세 성적 카드")
 
     # 8개 게임을 4개씩 2행으로 나누어 배치하기 위해 인덱스 0과 4를 기준으로 반복합니다.
     for 행_시작_인덱스 in range(0, len(summary_records), 4):
@@ -576,7 +584,7 @@ def render_overall_summary_section(summary_records, logs_data, game_metadata):
         )
     비교_데이터프레임 = pd.DataFrame(비교_데이터)
 
-    st.markdown("#### 📋 9종 게임 비교 요약표")
+    st.markdown("#### 📋 10종 게임 비교 요약표")
     st.dataframe(
         비교_데이터프레임,
         use_container_width=True,

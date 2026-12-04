@@ -142,6 +142,12 @@ def render_home():
           "game_yacht",
           "주사위 5개 조합으로 12종 족보를 완성하는 고득점 게임",
       ),
+      (
+          "🧱 테트리스",
+          "tetris",
+          "game_tetris",
+          "떨어지는 블록을 회전·배치해 줄을 지우는 퍼즐 (구현 중)",
+      ),
   ]
 
   # 4열 x 2행 그리드 카드 레이아웃으로 출력 (카드 내 버튼 클릭 시 즉시 게임 실행)
@@ -157,7 +163,7 @@ def render_home():
 
           # 실제 run() 함수까지 구현되었는지 확인해 상태 표시
           ready = is_module_ready(mod_name)
-          st.caption("✅ 플레이 가능" if ready else "🚧 준비 중")
+          st.caption("✅ 플레이 가능" if ready else "🚧 구현 중")
 
           # JSON에 기록된 전적 및 최고 기록 표시 (임시 연결된 신규 게임도 에러 없이 표시)
           rec = summary.get(key, {"played": 0, "wins": 0, "best_score": None})
@@ -169,7 +175,7 @@ def render_home():
           st.caption(f"전적: {rec['played']}전 {rec['wins']}승{best}")
 
           # 메인 화면 카드에서 바로 게임을 실행하는 버튼
-          btn_label = "▶️ 게임 시작" if ready else "🚧 준비 중"
+          btn_label = "▶️ 게임 시작" if ready else "🚧 구현 중"
           btn_type = "primary" if ready else "secondary"
           if st.button(
               btn_label,
@@ -241,7 +247,7 @@ def main():
   """프로그램의 전체 실행 순서를 제어하는 메인 진입점 함수"""
   # 1. 웹 브라우저 탭 제목 및 와이드 화면 설정
   st.set_page_config(
-      page_title="파이썬 미니게임 허브 (9종)", page_icon="🎮", layout="wide"
+      page_title="파이썬 미니게임 허브 (10종)", page_icon="🎮", layout="wide"
   )
 
   # 2. JSON 전적 데이터 및 현재 화면 상태 초기화
@@ -261,6 +267,7 @@ def main():
       "🎲 홀짝 맞추기": load_module_runner("game_oddeven", "홀짝 맞추기"),
       "🪙 동전 던지기": load_module_runner("game_coin", "동전 던지기"),
       "🏆 야추 다이스": load_module_runner("game_yacht", "야추 다이스"),
+      "🧱 테트리스": load_module_runner("game_tetris", "테트리스"),
       "📊 통합 통계 대시보드": load_module_runner(
           "dashboard", "통합 통계 대시보드"
       ),
