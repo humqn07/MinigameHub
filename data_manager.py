@@ -5,7 +5,7 @@ import streamlit as st  # 세션 상태와 JSON 데이터를 동기화하기 위
 
 JSON_FILE_PATH = "game_records.json"  # 모든 모듈이 공통으로 사용할 JSON 파일 이름
 
-# 10종 게임의 표준 키(Key) 목록 (오타 방지용)
+# 9종 게임의 표준 키(Key) 목록 (오타 방지용)
 GAME_KEYS = [
     "baseball",  # 1. 숫자 야구 게임
     "tictactoe",  # 2. 틱택토
@@ -16,7 +16,8 @@ GAME_KEYS = [
     "oddeven",  # 7. 홀짝 맞추기
     "coin",  # 8. 동전 던지기
     "yacht",  # 9. 야추 다이스
-    "tetris",  # 10. 테트리스 (구현 중)
+    "sudoku", # 10. 스도쿠
+    "tetris",  # 11. 테트리스 (구현 중)
 ]
 
 
