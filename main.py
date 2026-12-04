@@ -143,6 +143,12 @@ def render_home():
           "주사위 5개 조합으로 12종 족보를 완성하는 고득점 게임",
       ),
       (
+        "🧩 스도쿠 (사무라이 & 릴레이)",
+        "sudoku",
+        "game_sudoku",
+        "5단계 난이도의 겹침·연속 스도쿠 퍼즐"
+      ),
+      (
           "🧱 테트리스",
           "tetris",
           "game_tetris",
@@ -267,6 +273,7 @@ def main():
       "🎲 홀짝 맞추기": load_module_runner("game_oddeven", "홀짝 맞추기"),
       "🪙 동전 던지기": load_module_runner("game_coin", "동전 던지기"),
       "🏆 야추 다이스": load_module_runner("game_yacht", "야추 다이스"),
+      "🧩 스도쿠 (사무라이 & 릴레이)": load_module_runner("game_sudoku", "스도쿠"),
       "🧱 테트리스": load_module_runner("game_tetris", "테트리스"),
       "📊 통합 통계 대시보드": load_module_runner(
           "dashboard", "통합 통계 대시보드"
