@@ -31,7 +31,7 @@
 
 ```mermaid
 flowchart TD
-    Start(["🚀 프로그램 실행 (run.bat / streamlit run main.py)"]) --> Init["⚙️ 세션 및 데이터 초기화 (init_session_state)"]
+    Start(["🚀 프로그램 실행 (streamlit run main.py)"]) --> Init["⚙️ 세션 및 데이터 초기화 (init_session_state)"]
     Init --> CheckJSON{"game_records.json 존재 여부"}
     CheckJSON -- "없음" --> CreateJSON["📄 기본 스키마 자동 생성 및 저장 (get_default_data)"]
     CheckJSON -- "있음" --> LoadJSON["📂 기존 전적 및 로그 로드 (dm.load_data)"]
@@ -196,7 +196,7 @@ MinigameHub/
 ├── game_tetris.py          # [게임 10 · 구현 중] 테트리스 알고리즘 설계 주석 문서
 ├── dices/                  # 야추 다이스용 주사위 눈 이미지 에셋 (dice1.png ~ dice6.png)
 ├── game_records.json       # 플레이어 닉네임, 요약 전적, 상세 로그 영구 저장 파일
-├── run.bat                 # Windows 원클릭 실행 배치 스크립트 (.venv 및 크롬 게스트 모드 지원)
+├── .gitignore              # 캐시(__pycache__), 가상환경(.venv), 로컬 배치 파일(*.bat) 제외 설정
 ├── ALGORITHMS.md           # 전체 시스템 및 모듈별 상세 알고리즘 분석 문서
 └── README.md               # 프로젝트 소개 및 가이드 문서
 ```
@@ -221,19 +221,12 @@ pip install streamlit numpy pandas altair
 
 ### 6.2 프로그램 실행
 
-#### 방법 A: Windows 간편 실행 (`run.bat` 권장)
-프로젝트에 포함된 배치 파일을 실행하면 `.venv` 가상환경을 우선 감지하여 메인 허브를 바로 구동합니다.
-```bat
-:: 전체 미니게임 허브 실행
-.\run.bat
-
-:: 특정 게임 모듈만 단독 테스트 실행 (예: 야추 다이스)
-.\run.bat game_yacht.py
-```
-
-#### 방법 B: Streamlit CLI 직접 실행
 ```bash
+# 전체 미니게임 허브 실행
 streamlit run main.py
+
+# (선택) 특정 게임 모듈만 단독 실행 (예: 야추 다이스)
+streamlit run game_yacht.py
 ```
 실행 후 웹 브라우저에서 기본 주소(`http://localhost:8501`)가 자동으로 열립니다.
 

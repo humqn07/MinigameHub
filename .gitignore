@@ -1,0 +1,10 @@
+# Python cache & virtual environments
+__pycache__/
+*.pyc
+.venv/
+
+# Local Windows batch launchers
+*.bat
+
+# Local agent workspace rules
+.agents/
