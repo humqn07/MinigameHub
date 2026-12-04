@@ -140,7 +140,7 @@ def render_home():
           "🏆 야추 다이스",
           "yacht",
           "game_yacht",
-          "[임시 테스트] 주사위 5개 조합으로 12개 족보를 채우는 게임",
+          "주사위 5개 조합으로 12종 족보를 완성하는 고득점 게임",
       ),
   ]
 
@@ -241,7 +241,7 @@ def main():
   """프로그램의 전체 실행 순서를 제어하는 메인 진입점 함수"""
   # 1. 웹 브라우저 탭 제목 및 와이드 화면 설정
   st.set_page_config(
-      page_title="파이썬 미니게임 허브 (8종)", page_icon="🎮", layout="wide"
+      page_title="파이썬 미니게임 허브 (9종)", page_icon="🎮", layout="wide"
   )
 
   # 2. JSON 전적 데이터 및 현재 화면 상태 초기화

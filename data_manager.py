@@ -5,16 +5,17 @@ import streamlit as st  # 세션 상태와 JSON 데이터를 동기화하기 위
 
 JSON_FILE_PATH = "game_records.json"  # 모든 모듈이 공통으로 사용할 JSON 파일 이름
 
-# 8종 게임의 표준 키(Key) 목록 (오타 방지용)
+# 9종 게임의 표준 키(Key) 목록 (오타 방지용)
 GAME_KEYS = [
     "baseball",  # 1. 숫자 야구 게임
     "tictactoe",  # 2. 틱택토
     "minesweeper",  # 3. 지뢰찾기
     "updown",  # 4. 업 앤 다운
     "rps",  # 5. 가위바위보
-    "relay_math",  # 6. 릴레이 합 셈하기
-    "oddeven",  # 7. 홀짝
-    "coin",  # 8. 동전 앞뒤
+    "relay_math",  # 6. 주사위 합 연속 맞추기
+    "oddeven",  # 7. 홀짝 맞추기
+    "coin",  # 8. 동전 던지기
+    "yacht",  # 9. 야추 다이스
 ]
 
 
@@ -40,7 +41,19 @@ def load_data() -> dict:
 
   # 한글 깨짐 방지를 위해 utf-8 인코딩으로 JSON 파일 열기
   with open(JSON_FILE_PATH, "r", encoding="utf-8") as f:
-    return json.load(f)
+    data = json.load(f)
+
+  # 신규 추가된 게임 키(예: "yacht")가 기존 JSON 파일에 없을 경우 자동으로 기본 구조를 채워줌
+  summary = data.setdefault("summary", {})
+  migrated = False
+  for key in GAME_KEYS:
+    if key not in summary:
+      summary[key] = {"played": 0, "wins": 0, "best_score": None}
+      migrated = True
+  if migrated:
+    save_data(data)
+
+  return data
 
 
 def save_data(data: dict):
