@@ -22,15 +22,16 @@ flowchart TD
     M -->|"importlib 동적 로딩 · run()"| G6["6. game_relay_math.py"]
     M -->|"importlib 동적 로딩 · run()"| G7["7. game_oddeven.py"]
     M -->|"importlib 동적 로딩 · run()"| G8["8. game_coin.py"]
+    M -->|"importlib 동적 로딩 · run()"| G9["9. game_yacht.py"]
     M -->|"importlib 동적 로딩 · run()"| DB["dashboard.py (통합 통계 대시보드)"]
 
     M --> DM
-    G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 -->|"dm.record_game_result()"| DM
+    G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9 -->|"dm.record_game_result()"| DM
     DB -->|"dm.load_data()"| DM
     DM <--> JSON
 ```
 
-### 1.2 전체 모듈 구현 현황 (11 / 11 완료 · 100%)
+### 1.2 전체 모듈 구현 현황 (12 / 12 완료 · 100%)
 
 | 구분 | 파일명 | 게임 키 (`game_key`) | 세션 접두사 | 기록 기준 (`lower_is_better`) | 상태 |
 | --- | --- | --- | --- | --- | --- |
@@ -44,6 +45,7 @@ flowchart TD
 | 6번 | `game_relay_math.py` | `relay_math` | `dice_` | `False` (최고 연속 정답) | ✅ 완료 |
 | 7번 | `game_oddeven.py` | `oddeven` | `oddeven_` | `False` (최고 연승) | ✅ 완료 |
 | 8번 | `game_coin.py` | `coin` | `coin_` | `False` (최고 연승) | ✅ 완료 |
+| 9번 | `game_yacht.py` | `yacht` | `yt_` | `False` (최고 총점, 150점↑ 승리) | ✅ 완료 |
 | 통계 | `dashboard.py` | - | `dash_` | 읽기 전용 (`dm.load_data()`) | ✅ 완료 |
 
 ---
@@ -60,19 +62,20 @@ flowchart TD
   3. **최근 플레이 기록 피드 (`render_recent_logs`)**
      - `game_records.json`의 `logs` 배열에서 슬라이싱 `logs[-5:][::-1]`으로 최신 5건을 $O(k)$ ($k=5$)에 추출해 표로 출력.
 
-### 2.2 `data_manager.py` — 공용 JSON 영구 저장 및 최고 기록 갱신
-- **핵심 알고리즘 (`record_game_result`):**
-  1. `os.path.exists()`로 `game_records.json` 존재 여부를 확인하고 없으면 `GAME_KEYS` 기반 기본 스키마(`get_default_data`)를 자동 생성.
-  2. 게임 종료 시 `summary[game_key]["played"] += 1`, 승리 시 `wins += 1`.
-  3. **양방향 최고 기록 갱신 로직:**
+### 2.2 `data_manager.py` — 공용 JSON 영구 저장, 자동 마이그레이션 및 최고 기록 갱신
+- **핵심 알고리즘 (`load_data`, `record_game_result`):**
+  1. `os.path.exists()`로 `game_records.json` 존재 여부를 확인하고 없으면 9종 `GAME_KEYS` 기반 기본 스키마(`get_default_data`)를 자동 생성.
+  2. **하위 호환 자동 마이그레이션 (`load_data`):** 기존 JSON 파일에 신규 추가된 게임 키(예: `"yacht"`)가 누락된 경우 기존 전적과 로그를 유지한 채 누락 키의 기본 구조를 자동 보완해 저장.
+  3. 게임 종료 시 `summary[game_key]["played"] += 1`, 승리 시 `wins += 1`.
+  4. **양방향 최고 기록 갱신 로직:**
      - `current_best is None`이면 첫 승리 점수를 즉시 등록.
      - `lower_is_better=True`이면 `score < current_best`일 때 갱신 (시도 횟수·시간 등).
-     - `lower_is_better=False`이면 `score > current_best`일 때 갱신 (연승·콤보 등).
-  4. `logs` 리스트에 `{timestamp, player, game, result, score}` 객체를 추가하고 UTF-8(`ensure_ascii=False, indent=4`)로 파일과 `st.session_state.game_data`를 동시 동기화.
+     - `lower_is_better=False`이면 `score > current_best`일 때 갱신 (연승·총점 등).
+  5. `logs` 리스트에 `{timestamp, player, game, result, score}` 객체를 추가하고 UTF-8(`ensure_ascii=False, indent=4`)로 파일과 `st.session_state.game_data`를 동시 동기화.
 
 ---
 
-## 3. 미니게임 8종 모듈별 알고리즘 상세
+## 3. 미니게임 9종 모듈별 알고리즘 상세
 
 ### 3.1 `game_baseball.py` — ⚾ 1. 숫자 야구 게임
 - **핵심 자료구조:** `bb_secret` (길이 3 정수 리스트), `bb_history` (시도별 딕셔너리 리스트)
@@ -186,24 +189,48 @@ flowchart TD
 
 ---
 
+### 3.9 `game_yacht.py` — 🏆 9. 야추 다이스
+- **핵심 자료구조:** `yt_dice` (길이 5 정수 리스트), `yt_kept` (고정 여부 불리언 리스트), `yt_scorecard` (12종 족보별 점수 딕셔너리), `yt_history` (라운드별 기록 리스트)
+- **알고리즘 흐름:**
+  1. **주사위 굴림 및 고정 제어 (`roll_dice`, `toggle_keep`, `unkeep_all`):**
+     - 라운드당 최대 3회(`MAX_ROLLS = 3`) 굴림 중 고정(`yt_kept[i] == True`)되지 않은 주사위만 1~6 난수로 갱신.
+     - 5개 모두 고정된 상태(`all(yt_kept)`)에서는 굴림 버튼을 자동 잠금하여 횟수 낭비 방지.
+  2. **12종 족보 점수 판정 (`calculate_category_score`):**
+     - **상단 6종 (`aces ~ sixes`):** `dice.count(target_face) * target_face` — $O(1)$.
+     - **하단 6종:** `collections.Counter(dice)`와 `set(dice)`를 활용해 상수 시간($O(1)$) 판정:
+       - `choice`: `sum(dice)`
+       - `four_kind`: `max(counts.values()) >= 4`일 때 `sum(dice)`
+       - `full_house`: 빈도 분포 `sorted(counts.values()) in ([2, 3], [5])`일 때 `sum(dice)`
+       - `small_straight`: `{1,2,3,4}`, `{2,3,4,5}`, `{3,4,5,6}` 부분집합 포함 시 `15점`
+       - `large_straight`: `{1,2,3,4,5}` 또는 `{2,3,4,5,6}` 일치 시 `30점`
+       - `yacht`: `len(set(dice)) == 1`일 때 `50점`
+  3. **상단 보너스 및 승리 기준 기록 (`calculate_totals`, `select_category`):**
+     - 상단 6종 합계가 `BONUS_THRESHOLD = 63`점 이상이면 `BONUS_SCORE = +35`점을 자동 가산.
+     - 12칸 모두 기입 시 최종 총점이 `WIN_TARGET_SCORE = 150`점 이상이면 승리(`is_win=True`), 미만이면 패배로 `dm.record_game_result("yacht", is_win=..., score=final_total, lower_is_better=False)` 저장.
+  4. **이미지 캐싱 및 시인성 UI (`get_image_data_uri`, `detect_special_hands`, `render_category_section`):**
+     - `dices/dice1~6.png`를 `@st.cache_data` Base64 URI로 캐싱해 진한 네이비 보드 타일 위에 렌더링하고, `KEEP` 주사위는 골드 테두리로 강조.
+     - 특수 족보 실시간 자동 감지 배너와 3단계 점수판(확정 배지 / 득점 강조 `primary` 버튼 / 0점 버리기 `secondary` 버튼) 제공.
+
+---
+
 ## 4. 통합 통계 대시보드 모듈 알고리즘
 
 ### 4.1 `dashboard.py` — 📊 통합 통계 대시보드
-- **핵심 자료구조:** `get_game_metadata()` (8종 게임 아이콘·표시명·차트용 짧은 이름 딕셔너리), `summary_records` (정제된 8종 통계 레코드 리스트), `logs_data` (시간순 개별 플레이 로그 리스트)
+- **핵심 자료구조:** `get_game_metadata()` (9종 게임 아이콘·표시명·차트용 짧은 이름·고유 색상·Altair 마커 딕셔너리), `summary_records` (정제된 9종 통계 레코드 리스트), `logs_data` (시간순 개별 플레이 로그 리스트)
 - **세션 키 접두사:** `dash_` (`dash_last_synced`)
 - **알고리즘 흐름:**
   1. **최신 데이터 동기화 (`sync_latest_game_data`):** `dm.load_data()`로 디스크의 최신 `game_records.json`을 읽고 `st.session_state.game_data`와 동기화하며 동기화 시각(`dash_last_synced`)을 기록.
-  2. **8종 게임 요약 정규화 및 카드 그리드 (`build_summary_records`, `format_best_score`, `render_game_cards_grid`):**
-     - `dm.GAME_KEYS` 순서대로 8종 게임의 시도·승리·패배(`max(played - wins, 0)`)와 0나눗셈 방지 승률(`(wins / played) * 100.0`)을 계산 ($O(G)$, $G=8$).
+  2. **9종 게임 요약 정규화 및 카드 그리드 (`build_summary_records`, `format_best_score`, `render_game_cards_grid`):**
+     - `dm.GAME_KEYS` 순서대로 9종 게임의 시도·승리·패배(`max(played - wins, 0)`)와 0나눗셈 방지 승률(`(wins / played) * 100.0`)을 계산 ($O(G)$, $G=9$).
      - `best_score`가 `None`이면 `"기록 없음"`, 정수면 정수 표기, 소수점이 있으면 소수 둘째 자리로 포맷팅.
-     - 4열 × 2행 테두리 카드 그리드에 게임별 성적과 `st.progress` 승률 바를 출력.
+     - 4열 테두리 카드 그리드에 게임별 성적과 `st.progress` 승률 바를 출력.
   3. **NumPy 통합 지표 및 Pandas 비교 요약표 (`render_overall_summary_section`):**
      - `np.sum()`으로 총 시도·총 승리 합계를 구하고, `np.argmax(시도_배열)`로 최다 시도 게임을 탐지.
      - `np.where(시도_배열 > 0, 승률_배열, -1.0)`로 최소 1회 이상 플레이한 게임 중에서만 최고 승률 게임을 정확히 선정해 4열 KPI 카드와 Pandas 비교 요약표를 출력.
-  4. **Altair 인터랙티브 차트 및 네이티브 테마 동기화 (`render_bar_charts`, `render_combined_scatter_line_chart`):**
-     - `st.container(border=True)` 카드 내부에 `st.altair_chart(..., theme="streamlit")`를 사용해 별도의 폰트·색상 분기 없이 라이트/다크 모드 및 한글 웹 폰트를 네이티브로 자동 동기화.
+  4. **Altair 인터랙티브 차트 및 다크/라이트 테마 대응 (`get_chart_text_color`, `render_bar_charts`, `render_combined_scatter_line_chart`):**
+     - `st.altair_chart(..., theme="streamlit")`와 `st.context.theme.type` 기반 `get_chart_text_color()`(다크 모드 `#F8FAFC` / 라이트 모드 `#1E293B`)를 결합해 막대 위 `mark_text` 숫자가 다크 모드에서도 선명하게 보이도록 보정.
      - `render_bar_charts`: 2열 카드에 게임별 시도 횟수(정수 눈금 `tickMinStep=1`)·승률(%) 막대 차트 + 수치 레이어(`mark_text`) + 상세 호버 툴팁 출력.
-     - `render_combined_scatter_line_chart`: 8종 게임을 `(시도 횟수, 승률)` 오름차순으로 정렬해 `order="연결순서:Q"` 기반 점선 추세 연결선(`mark_line`)과 게임별 고유 색상·Altair 마커 산점도(`mark_point`) + 오른쪽 범례를 결합 시각화 ($O(G \log G)$).
+     - `render_combined_scatter_line_chart`: 9종 게임을 `(시도 횟수, 승률)` 오름차순으로 정렬해 `order="연결순서:Q"` 기반 점선 추세 연결선(`mark_line`)과 게임별 고유 색상·Altair 마커 산점도(`mark_point`) + 오른쪽 범례를 결합 시각화 ($O(G \log G)$).
   5. **최근 플레이 로그 10건 정렬 (`render_overall_summary_section`):**
      - `(timestamp, 원본 인덱스)` 내림차순 정렬 후 상위 10건을 Pandas DataFrame으로 출력 ($O(N \log N)$).
 
@@ -212,5 +239,5 @@ flowchart TD
 ## 5. 전체 코드 점검 결과 (최종 완료 현황)
 
 1. ✅ **초기 `best_score=None` 안전 표시 적용 완료:** `game_relay_math.py`, `game_oddeven.py`, `game_coin.py`에서 `요약.get('best_score') or 0`으로 보완해 첫 승리 전에도 `0연속`/`0연승`으로 정상 표시됨.
-2. ✅ **`main.py` 6번 게임 설명 문구 통일 완료:** 카드 설명을 실제 구현(`game_relay_math.py`)과 일치하는 `"제한 시간 안에 주사위 눈 합계 연속 맞히기"`로 통일.
-3. ✅ **전체 11개 모듈 구문 및 통합 검증 통과:** `main.py`, `data_manager.py`, 8종 미니게임 모듈, `dashboard.py` 모두 `py_compile` 문법 오류 0건 및 `main.is_module_ready()` 자동 바인딩 검증 완료.
+2. ✅ **야추 다이스(`game_yacht.py`) 9번째 정식 게임 편입 및 시인성 개선 완료:** 12종 족보 점수 판정, 150점 승리 기준, `data_manager.py` 자동 마이그레이션 및 `dashboard.py` 9종 통계 연동 완료.
+3. ✅ **전체 12개 모듈 통합 시뮬레이션 검증 통과:** `main.py`, `data_manager.py`, 9종 미니게임 모듈, `dashboard.py` 모두 Streamlit `AppTest` 인터랙티브 테스트 예외 0건 통과.
