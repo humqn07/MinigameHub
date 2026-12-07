@@ -1,123 +1,362 @@
-# ==============================================================================
-# 🧱 10. 테트리스 (Tetris) — 설계 및 구현 알고리즘 주석 문서 (구현 중)
-# ==============================================================================
-# ※ 현재는 구현 전 설계 단계로, 실행 코드(def run():)를 의도적으로 비워 두어
-#    main.py 로비에서는 '🚧 구현 중' 상태 및 안내 화면(render_placeholder)으로 표시됩니다.
-#    추후 아래 알고리즘을 순서대로 구현하고 def run(): 함수를 추가하면 즉시 플레이할 수 있습니다.
-# ==============================================================================
+from collections import deque
+import random
+import time
+import data_manager as dm
+import streamlit as st
+
+rows, cols = 20, 10  # 표준 20행 x 10열 테트리스 보드 크기
+win_score = 1000     # 솔로 플레이 승리 기준 점수
+
+# 7종 테트로미노: (보드 숫자 ID, 블록 색상 HEX, 기준점 대비 4칸 상대 좌표)
+shapes = {
+  "I": (1, "#00F0F0", [(1, 0), (1, 1), (1, 2), (1, 3)]),
+  "O": (2, "#F0F000", [(0, 1), (0, 2), (1, 1), (1, 2)]),
+  "T": (3, "#A000F0", [(0, 1), (1, 0), (1, 1), (1, 2)]),
+  "S": (4, "#00F000", [(0, 1), (0, 2), (1, 0), (1, 1)]),
+  "Z": (5, "#F00000", [(0, 0), (0, 1), (1, 1), (1, 2)]),
+  "J": (6, "#0000F0", [(0, 0), (1, 0), (1, 1), (1, 2)]),
+  "L": (7, "#F0A000", [(0, 2), (1, 0), (1, 1), (1, 2)]),
+}
+colors = {info[0]: info[1] for info in shapes.values()}  # ID(1~7) -> HEX 색상 매핑
+points = {1: 100, 2: 300, 3: 500, 4: 800}               # 동시 삭제 줄 수별 기본 배점
 
 
-# ------------------------------------------------------------------------------
-# [1] 게임 보드 및 세션 상태 자료구조 (세션 접두사: tet_)
-# ------------------------------------------------------------------------------
-# - 상수 설정:
-#   * BOARD_COLS = 10  (표준 테트리스 가로 열 개수)
-#   * BOARD_ROWS = 20  (표준 테트리스 세로 행 개수)
-#   * WIN_TARGET_SCORE = 1000  (솔로 플레이 승리 인정 기준 점수 예시)
-# - 세션 상태 변수(st.session_state):
-#   * tet_board: 20행 × 10열 2차원 정수 리스트 (0 = 빈 칸, 1~7 = 고정된 블록 색상 ID)
-#   * tet_current: 현재 낙하 중인 블록 상태 딕셔너리
-#       예) {"type": "T", "rot": 0, "row": 0, "col": 3}
-#   * tet_next_queue: 다음에 등장할 블록 타입을 미리 보여주는 큐(collections.deque, 3~5개 유지)
-#   * tet_hold: 보관함(Hold)에 저장된 블록 타입 (None 또는 "I"~"L")
-#   * tet_hold_used: 현재 턴에 이미 Hold를 사용했는지 여부 (연속 무한 교체 방지용 bool)
-#   * tet_score / tet_lines / tet_level: 현재 점수, 누적 삭제 줄 수, 현재 레벨
-#   * tet_game_over: 게임 종료 여부 (True 시 입력 잠금 및 dm.record_game_result 호출)
+# 7-Bag 랜덤 방식: 7종 블록을 한 가방에 담아 섞은 뒤 대기열이 7개 미만일 때 보충
+def refill_bag(q: deque):
+  while len(q) < 7:
+    bag = list(shapes.keys())
+    random.shuffle(bag)
+    q.extend(bag)
 
 
-# ------------------------------------------------------------------------------
-# [2] 7종 테트로미노 정의 및 7-Bag 공정 랜덤 생성 알고리즘
-# ------------------------------------------------------------------------------
-# - 7종 블록(I, O, T, S, Z, J, L)의 모양을 4×4 (또는 3×3) 상대 좌표 오프셋 목록으로 정의:
-#   * 예) "T": [(0, 1), (1, 0), (1, 1), (1, 2)]
-#   * 각 블록마다 고유 ID(1~7) 및 테마 색상(시안, 노랑, 보라, 초록, 빨강, 파랑, 주황) 매핑
-# - 7-Bag 랜덤 생성 알고리즘 (Random Generator):
-#   1) 7종 블록 리스트 ["I", "O", "T", "S", "Z", "J", "L"]를 하나의 가방(Bag)으로 구성.
-#   2) random.shuffle(bag)로 무작위 순서를 섞은 뒤 tet_next_queue에 순서대로 삽입.
-#   3) 큐의 남은 블록 수가 7개 미만이 되면 새 가방을 생성해 보충.
-#   -> 장점: 완전 독립 난수에서 발생할 수 있는 '특정 블록 장기 미출현/연속 중복'을 방지해 공정성 확보.
+# 블록의 4개 칸이 벽/바닥/기존 고정 블록과 충돌하지 않는지 검사
+def is_valid_position(bd: list[list[int]], cells: list[tuple[int, int]], row: int, col: int) -> bool:
+  for dr, dc in cells:
+    r, c = row + dr, col + dc
+    # 좌우 벽(0~9)과 바닥(20 미만) 경계 이탈 확인
+    if c < 0 or c >= cols or r >= rows:
+      return False
+    # 보드 내부(r >= 0)에 이미 고정된 블록 숫자(1~7)가 있으면 충돌
+    if r >= 0 and bd[r][c] != 0:
+      return False
+  return True
 
 
-# ------------------------------------------------------------------------------
-# [3] 행렬 90도 회전 및 벽 차기(Wall Kick) 보정 알고리즘
-# ------------------------------------------------------------------------------
-# - 90도 회전 변환:
-#   * N×N 바운딩 박스(I=4×4, O=회전 불변, 나머지=3×3) 내부 좌표 (r, c)에 대해:
-#     - 시계 방향(90°):   (r, c) -> (c, N - 1 - r)
-#     - 반시계 방향(90°): (r, c) -> (N - 1 - c, r)
-# - 벽 차기(Wall Kick) 알고리즘:
-#   1) 회전 후 좌표가 벽(col < 0 또는 col >= 10)이나 기존 블록과 충돌하는지 검사.
-#   2) 충돌이 발생하면 바로 회전을 취소하지 않고, 수평·수직 보정 오프셋 후보를 순서대로 시도:
-#      예) [(0, 0), (0, -1), (0, +1), (0, -2), (0, +2), (-1, 0)]
-#   3) 가장 먼저 충돌이 통과(is_valid_position == True)하는 오프셋을 채택해 블록 위치 이동 + 회전 확정.
-#   4) 모든 후보가 실패하면 회전을 무효화(원래 상태 유지).
+# 게임 오버 확정 및 JSON 전적 기록
+def end_tetris_game():
+  st.session_state.tet_cur = None
+  st.session_state.tet_over = True
+  score = st.session_state.tet_score
+  dm.record_game_result("tetris", is_win=(score >= win_score), score=score, lower_is_better=False)
 
 
-# ------------------------------------------------------------------------------
-# [4] 충돌 감지(Collision Detection), 고스트 피스(Ghost Piece) & 하드 드롭
-# ------------------------------------------------------------------------------
-# - 충돌 감지 함수 is_valid_position(board, cells, offset_r, offset_c) -> bool:
-#   * 블록을 이루는 4개 절대 좌표 (nr, nc)마다 다음 3가지 검사 (시간 복잡도 O(1), 4칸 고정):
-#     1) 좌우 경계: 0 <= nc < BOARD_COLS
-#     2) 바닥 경계: nr < BOARD_ROWS (상단 스폰 여유 줄 nr < 0 허용 여부는 설계에 따름)
-#     3) 기존 블록 충돌: nr >= 0 인 경우 board[nr][nc] == 0 이어야 함
-# - 고스트 피스(Ghost Piece) 착지 예상 위치 계산:
-#   * 현재 블록 좌표에서 row를 1씩 증가시키며 is_valid_position이 False가 되기 직전의
-#     최대 행(ghost_row)을 탐색 (최대 20회 검사 -> O(R)).
-#   * 보드 렌더링 시 해당 위치에 반투명/점선 윤곽선으로 표시해 플레이어 조준 편의성 제공.
-# - 하드 드롭(Hard Drop):
-#   * Space 입력 시 고스트 피스의 ghost_row 위치로 즉시 이동시킨 뒤,
-#     낙하 칸 수 × 2점 보너스를 더하고 곧바로 블록 고정(Lock) 단계로 전환.
+# 테트리스 세션 상태 최초 초기화
+def init_tetris_state():
+  if "game_data" not in st.session_state:
+    st.session_state.game_data = dm.load_data()
+  if "tet_board" not in st.session_state or "tet_cur" not in st.session_state:
+    reset_tetris_game()
 
 
-# ------------------------------------------------------------------------------
-# [5] 블록 고정(Lock), 줄 삭제(Line Clear) & 콤보 점수/레벨업 공식
-# ------------------------------------------------------------------------------
-# - 블록 고정(lock_piece):
-#   * 더 이상 아래(row + 1)로 이동할 수 없을 때 현재 블록의 4개 칸 좌표를
-#     tet_board[r][c] = piece_id 로 기록하고 tet_hold_used = False로 초기화.
-# - 줄 삭제(clear_lines):
-#   1) tet_board의 20개 행을 순회하며 모든 열이 0이 아닌 행(all(cell != 0 for cell in row)) 탐지.
-#   2) 꽉 찬 행을 제외한 나머지 행만 남긴 뒤(remaining_rows),
-#      삭제된 줄 수(cleared = BOARD_ROWS - len(remaining_rows))만큼
-#      맨 위에 빈 행([0] * BOARD_COLS)을 새로 생성해 붙임 -> 시간 복잡도 O(R * C).
-# - 점수 및 레벨링 공식:
-#   * 동시 삭제 줄 수(1 / 2 / 3 / 4줄 - Tetris)에 따른 차등 배점:
-#     LINE_POINTS = {1: 100, 2: 300, 3: 500, 4: 800}
-#     획득 점수 = LINE_POINTS[cleared] * tet_level
-#   * 레벨업: tet_lines += cleared; tet_level = 1 + (tet_lines // 10)
-#   * 중력 낙하 주기(ms): max(100, 800 - (tet_level - 1) * 70) 형태로 레벨이 오를수록 가속.
+# 새 게임 시작 시 보드·대기열·점수·레벨·Hold 상태 전체 초기화
+def reset_tetris_game():
+  st.session_state.tet_board = [[0] * cols for _ in range(rows)]
+  st.session_state.tet_q = deque()
+  refill_bag(st.session_state.tet_q)
+  st.session_state.tet_hold = None
+  st.session_state.tet_held = False
+  st.session_state.tet_score = 0
+  st.session_state.tet_lines = 0
+  st.session_state.tet_lv = 1
+  st.session_state.tet_pause = False
+  st.session_state.tet_over = False
+  st.session_state.tet_drop_t = time.time()
+  spawn_piece()
 
 
-# ------------------------------------------------------------------------------
-# [6] Streamlit 실시간 구현 전략 (2가지 방식 비교)
-# ------------------------------------------------------------------------------
-# - 방식 A (권장 — HTML5 Canvas + 양방향 컴포넌트 / streamlit.components.v1):
-#   * 이유: Streamlit 기본 rerun 주기는 키보드 연타(← → ↑ ↓ Space) 및 60fps 중력 낙하에
-#     지연이 발생할 수 있음.
-#   * 구조: 브라우저 내부 HTML5 <canvas> + JS requestAnimationFrame 루프에서
-#     7-Bag/회전/충돌/고스트 피스/줄 삭제를 지연 없이 60fps로 처리하고,
-#     게임 종료 시 최종 (score, lines, level)만 Python으로 전달해 JSON 저장.
-# - 방식 B (순수 Python + @st.fragment(run_every=...) 방식):
-#   * 구조: 0.4~0.8초 주기 fragment 리프레시로 1칸씩 자동 낙하시키고
-#     좌/우/회전/하드드롭을 Streamlit 버튼으로 조작.
-#   * 장점: Python 코드만으로 작성 가능 / 단점: 키보드 실시간 입력 및 빠른 연타 반응성 제한.
+# 대기열에서 다음 블록을 상단 중앙 (0, 3)에 스폰하고, 자리가 없으면 게임 오버 처리
+def spawn_piece():
+  refill_bag(st.session_state.tet_q)
+  ptype = st.session_state.tet_q.popleft()
+  cells = list(shapes[ptype][2])
+  sr, sc = 0, 3
+  if not is_valid_position(st.session_state.tet_board, cells, sr, sc):
+    end_tetris_game()
+    return
+  st.session_state.tet_cur = {"type": ptype, "cells": cells, "row": sr, "col": sc}
 
 
-# ------------------------------------------------------------------------------
-# [7] 게임 오버 판정 및 data_manager.py 전적 연동 규격
-# ------------------------------------------------------------------------------
-# - 게임 오버 조건:
-#   * 새 블록을 스폰 위치(row=0, col=3)에 배치하려 할 때 이미 기존 블록과 겹쳐
-#     is_valid_position(...) == False 가 되면 즉시 tet_game_over = True 처리.
-# - data_manager.py 연동 규격 (사전 등록 키: "tetris"):
-#   * data_manager.py의 GAME_KEYS 및 dashboard.py의 get_game_metadata()에
-#     이미 "tetris" 키가 사전 연동되어 있음.
-#   * 게임 종료 시 아래와 같이 호출하면 최고 점수(lower_is_better=False) 및 로그가 자동 저장됨:
-#       is_win = final_score >= WIN_TARGET_SCORE
-#       dm.record_game_result(
-#           "tetris", is_win=is_win, score=final_score, lower_is_better=False
-#       )
-# - 추후 구현 시 진입점:
-#   * 위 로직 구현 후 def run(): 함수를 정의하면 main.py의 is_module_ready("game_tetris")가
-#     자동으로 True를 반환하며 메인 로비 카드가 '🚧 구현 중' -> '✅ 플레이 가능'으로 전환됨.
+# 현재 블록을 수직 낙하시켰을 때 닿기 직전의 최하단 착지 행(고스트 피스) 탐색
+def get_ghost_row() -> int:
+  cur = st.session_state.tet_cur
+  if cur is None:
+    return 0
+  g_row = cur["row"]
+  while is_valid_position(st.session_state.tet_board, cur["cells"], g_row + 1, cur["col"]):
+    g_row += 1
+  return g_row
+
+
+# 현재 블록을 (dr, dc)만큼 이동 시도하고 성공 여부 반환
+def try_move(dr: int, dc: int) -> bool:
+  cur = st.session_state.tet_cur
+  if cur is None or st.session_state.tet_over or st.session_state.tet_pause:
+    return False
+  nr, nc = cur["row"] + dr, cur["col"] + dc
+  if is_valid_position(st.session_state.tet_board, cur["cells"], nr, nc):
+    cur["row"], cur["col"] = nr, nc
+    return True
+  return False
+
+
+# 시계 방향 90도 회전 및 벽·바닥 충돌 시 Wall Kick 보정 적용
+def try_rotate():
+  cur = st.session_state.tet_cur
+  if cur is None or st.session_state.tet_over or st.session_state.tet_pause:
+    return
+  ptype = cur["type"]
+  if ptype == "O":  # O 블록은 대칭 정사각형이라 회전 불필요
+    return
+
+  # I 블록은 4x4 박스(n=4), 나머지는 3x3 박스(n=3) 기준으로 (r, c) -> (c, n-1-r) 회전
+  n = 4 if ptype == "I" else 3
+  rot = [(c, n - 1 - r) for r, c in cur["cells"]]
+
+  # 제자리 실패 시 좌우 1~2칸·위 1칸 오프셋을 순서대로 시험해 첫 유효 위치 채택
+  for kr, kc in [(0, 0), (0, -1), (0, 1), (0, -2), (0, 2), (-1, 0)]:
+    if is_valid_position(st.session_state.tet_board, rot, cur["row"] + kr, cur["col"] + kc):
+      cur["cells"] = rot
+      cur["row"] += kr
+      cur["col"] += kc
+      return
+
+
+# 현재 블록을 보드에 고정한 뒤 꽉 찬 행 제거, 점수·레벨 갱신, 다음 블록 스폰
+def lock_and_clear():
+  cur = st.session_state.tet_cur
+  if cur is None:
+    return
+
+  bd = st.session_state.tet_board
+  pid = shapes[cur["type"]][0]
+  for dr, dc in cur["cells"]:
+    r, c = cur["row"] + dr, cur["col"] + dc
+    if 0 <= r < rows and 0 <= c < cols:
+      bd[r][c] = pid
+
+  # 빈 칸(0)이 하나라도 남아 있는 행만 남기고 꽉 찬 행 제거
+  rem = [row for row in bd if any(cell == 0 for cell in row)]
+  clr = rows - len(rem)
+  if clr > 0:
+    # 지운 줄 수만큼 상단에 빈 행을 채워 위쪽 블록을 아래로 이동
+    st.session_state.tet_board = [[0] * cols for _ in range(clr)] + rem
+    st.session_state.tet_lines += clr
+    st.session_state.tet_score += points.get(clr, 0) * st.session_state.tet_lv
+    # 누적 10줄 삭제마다 레벨 +1 상승
+    st.session_state.tet_lv = 1 + (st.session_state.tet_lines // 10)
+
+  st.session_state.tet_held = False
+  st.session_state.tet_drop_t = time.time()
+  spawn_piece()
+
+
+# 고스트 피스 행까지 즉시 낙하 후 거리×2 보너스 지급 및 블록 고정
+def hard_drop():
+  cur = st.session_state.tet_cur
+  if cur is None or st.session_state.tet_over or st.session_state.tet_pause:
+    return
+  g_row = get_ghost_row()
+  st.session_state.tet_score += max(0, g_row - cur["row"]) * 2
+  cur["row"] = g_row
+  lock_and_clear()
+
+
+# 현재 블록을 보관함(Hold)에 저장하거나 기존 보관 블록과 턴당 1회 교체
+def hold_piece():
+  cur = st.session_state.tet_cur
+  if cur is None or st.session_state.tet_held or st.session_state.tet_over or st.session_state.tet_pause:
+    return
+
+  cur_t, hold_t = cur["type"], st.session_state.tet_hold
+  if hold_t is None:
+    st.session_state.tet_hold = cur_t
+    spawn_piece()
+  else:
+    st.session_state.tet_hold = cur_t
+    cells = list(shapes[hold_t][2])
+    if is_valid_position(st.session_state.tet_board, cells, 0, 3):
+      st.session_state.tet_cur = {"type": hold_t, "cells": cells, "row": 0, "col": 3}
+    else:
+      end_tetris_game()
+
+  st.session_state.tet_held = True
+
+
+# 20x10 보드(현재 블록 > 고정 블록 > 고스트 피스 > 빈 칸 순)를 CSS Grid HTML로 변환
+def render_board_html() -> str:
+  bd, cur = st.session_state.tet_board, st.session_state.tet_cur
+  act, gh, acol = set(), set(), "#FFFFFF"
+  if cur is not None:
+    acol = shapes[cur["type"]][1]
+    g_row = get_ghost_row()
+    for dr, dc in cur["cells"]:
+      act.add((cur["row"] + dr, cur["col"] + dc))
+      gh.add((g_row + dr, cur["col"] + dc))
+
+  html = []
+  for r in range(rows):
+    for c in range(cols):
+      if (r, c) in act:
+        style = f"background:{acol}; border:1px solid rgba(255,255,255,0.45);"
+      elif bd[r][c] != 0:
+        col = colors.get(bd[r][c], "#888888")
+        style = f"background:{col}; border:1px solid rgba(255,255,255,0.28);"
+      elif (r, c) in gh:
+        style = f"background:rgba(255,255,255,0.06); border:1.5px dashed {acol};"
+      else:
+        style = "background:#111827; border:1px solid #1F2937;"
+      html.append(f"<div style='width:24px; height:24px; box-sizing:border-box; border-radius:3px; {style}'></div>")
+
+  return (
+    "<div style='display:grid; grid-template-columns:repeat(10, 24px); "
+    "gap:2px; padding:8px; background:#0B1120; border:2px solid #334155; "
+    "border-radius:10px; width:max-content; margin:0 auto;'>"
+    + "".join(html)
+    + "</div>"
+  )
+
+
+# NEXT / HOLD 미리보기용 3x4 미니 격자 HTML 생성
+def render_preview_html(ptype: str | None) -> str:
+  act, col = set(), "#FFFFFF"
+  if ptype and ptype in shapes:
+    col = shapes[ptype][1]
+    act = set(shapes[ptype][2])
+
+  html = []
+  for r in range(3):
+    for c in range(4):
+      style = (
+        f"background:{col}; border:1px solid rgba(255,255,255,0.4);"
+        if (r, c) in act
+        else "background:#111827; border:1px solid #1F2937;"
+      )
+      html.append(f"<div style='width:18px; height:18px; box-sizing:border-box; border-radius:3px; {style}'></div>")
+
+  return (
+    "<div style='display:grid; grid-template-columns:repeat(4, 18px); "
+    "gap:2px; padding:6px; background:#0B1120; border:1px solid #334155; "
+    "border-radius:8px; width:max-content;'>"
+    + "".join(html)
+    + "</div>"
+  )
+
+
+# 0.8초 주기 자동 낙하 중력 처리 및 보드·조작 버튼·점수판 부분 렌더링
+@st.fragment(run_every=0.8)
+def render_tetris_playfield():
+  # 레벨에 따라 낙하 주기(0.8초 -> 최소 0.25초)를 계산해 경과 시에만 1칸 낙하
+  if not st.session_state.tet_over and not st.session_state.tet_pause:
+    dt = max(0.25, 0.8 - (st.session_state.tet_lv - 1) * 0.06)
+    if time.time() - st.session_state.tet_drop_t >= dt:
+      st.session_state.tet_drop_t = time.time()
+      if not try_move(1, 0):
+        lock_and_clear()
+
+  c_bd, c_side = st.columns([1.4, 1])
+
+  with c_bd:
+    st.markdown(render_board_html(), unsafe_allow_html=True)
+    st.write("")
+
+    dis = st.session_state.tet_over or st.session_state.tet_pause
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+      if st.button("⬅️ 좌", key="tet_btn_left", disabled=dis, use_container_width=True):
+        try_move(0, -1)
+        st.rerun()
+    with c2:
+      if st.button("🔄 회전", key="tet_btn_rot", disabled=dis, use_container_width=True):
+        try_rotate()
+        st.rerun()
+    with c3:
+      if st.button("⬇️ 아래", key="tet_btn_down", disabled=dis, use_container_width=True):
+        if not try_move(1, 0):
+          lock_and_clear()
+        st.rerun()
+    with c4:
+      if st.button("➡️ 우", key="tet_btn_right", disabled=dis, use_container_width=True):
+        try_move(0, 1)
+        st.rerun()
+
+    c_drop, c_hold = st.columns(2)
+    with c_drop:
+      if st.button("⏬ 하드 드롭", key="tet_btn_drop", type="primary", disabled=dis, use_container_width=True):
+        hard_drop()
+        st.rerun()
+    with c_hold:
+      h_dis = dis or st.session_state.tet_held
+      if st.button("📦 홀드 (Hold)", key="tet_btn_hold", disabled=h_dis, use_container_width=True):
+        hold_piece()
+        st.rerun()
+
+  with c_side:
+    m1, m2, m3 = st.columns(3)
+    m1.metric("점수", f"{st.session_state.tet_score}점")
+    m2.metric("삭제 줄", f"{st.session_state.tet_lines}줄")
+    m3.metric("레벨", f"Lv.{st.session_state.tet_lv}")
+
+    st.divider()
+    c_nxt, c_hld = st.columns(2)
+    with c_nxt:
+      nxt = st.session_state.tet_q[0] if st.session_state.tet_q else None
+      st.caption("⏭️ NEXT 블록")
+      st.markdown(render_preview_html(nxt), unsafe_allow_html=True)
+    with c_hld:
+      st.caption("📦 HOLD 블록")
+      st.markdown(render_preview_html(st.session_state.tet_hold), unsafe_allow_html=True)
+
+    st.divider()
+    if st.session_state.tet_over:
+      score = st.session_state.tet_score
+      if score >= win_score:
+        st.balloons()
+        st.success(f"🎉 목표 달성 승리! 최종 점수: **{score}점** (JSON 기록 완료)")
+      else:
+        st.error(f"💥 게임 오버! 최종 점수: **{score}점** (목표 {win_score}점)")
+    elif st.session_state.tet_pause:
+      st.warning("⏸️ 일시정지 상태입니다. '재개' 버튼을 누르면 계속 진행됩니다.")
+    else:
+      st.info(f"🎯 목표 점수: **{win_score}점** 이상 달성 시 승리!")
+
+
+# 테트리스 메인 UI 및 상단 제어 버튼 렌더링
+def run():
+  init_tetris_state()
+
+  st.header("🧱 11. 테트리스 (Tetris)")
+  st.markdown(
+    "7종 테트로미노를 이동·회전해 가로 줄을 완성하세요! "
+    f"**{win_score}점** 이상 달성 후 종료되면 승리 전적으로 기록됩니다."
+  )
+
+  c_inf, c_pau, c_rst = st.columns([2.5, 1, 1])
+  with c_inf:
+    st.caption("💡 고스트 피스(점선)로 착지 위치를 미리 보고, 아래 버튼으로 빠르게 조작할 수 있습니다.")
+  with c_pau:
+    p_lbl = "▶️ 재개" if st.session_state.tet_pause else "⏸️ 일시정지"
+    if st.button(p_lbl, key="tet_btn_pause", disabled=st.session_state.tet_over, use_container_width=True):
+      st.session_state.tet_pause = not st.session_state.tet_pause
+      st.session_state.tet_drop_t = time.time()
+      st.rerun()
+  with c_rst:
+    if st.button("🔄 새 게임 시작", key="tet_btn_reset", use_container_width=True):
+      reset_tetris_game()
+      st.rerun()
+
+  st.divider()
+  render_tetris_playfield()
+
+
+if __name__ == "__main__":
+  run()

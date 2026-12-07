@@ -1,587 +1,383 @@
-import base64  # 다운로드한 주사위 이미지를 HTML 카드 안에 선명하게 렌더링하기 위한 기본 모듈
-from collections import Counter  # 포카드·풀하우스 등 주사위 눈 빈도 분석을 위한 기본 모듈
-import os  # 주사위 이미지 폴더 및 파일 경로 확인을 위한 기본 모듈
-import random  # 주사위 5개(1~6) 무작위 굴림을 위한 파이썬 기본 모듈
-import data_manager as dm  # 향후 메인 허브 전적(game_records.json) 연동을 위한 공용 모듈
-import streamlit as st  # 웹 UI 구성 및 상태 관리를 위한 Streamlit 라이브러리
+import base64
+from collections import Counter
+import os
+import random
+import data_manager as dm
+import streamlit as st
 
-# 주사위 개수, 라운드당 최대 굴림 횟수, 전체 라운드 수, 상단 보너스 기준 상수
-NUM_DICE = 5
-MAX_ROLLS = 3
-TOTAL_ROUNDS = 12
-BONUS_THRESHOLD = 63
-BONUS_SCORE = 35
-WIN_TARGET_SCORE = 150  # 솔로 플레이 승리 인정 목표 총점
+n_dice, max_rolls, tot_rounds = 5, 3, 12
+bonus_lim, bonus_pts, win_score = 63, 35, 150
 
-# 주사위 이미지 탐색 폴더 목록 (프로젝트 루트 dices/ 및 .venv/dices/ 모두 지원)
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DICE_IMG_DIRS = [
-    os.path.join(BASE_DIR, "dices"),
-    os.path.join(BASE_DIR, ".venv", "dices"),
+base_dir = os.path.dirname(os.path.abspath(__file__))
+dice_dirs = [os.path.join(base_dir, "dices"), os.path.join(base_dir, ".venv", "dices")]
+dice_files = {i: f"dice{i}.png" for i in range(1, 7)}
+up_faces = {"aces": 1, "deuces": 2, "threes": 3, "fours": 4, "fives": 5, "sixes": 6}
+sm_straights = ({1, 2, 3, 4}, {2, 3, 4, 5}, {3, 4, 5, 6})
+lg_straights = ({1, 2, 3, 4, 5}, {2, 3, 4, 5, 6})
+
+up_cats = [
+  ("aces", "1️⃣ Aces (1의 합)", "1이 나온 주사위 눈의 합"),
+  ("deuces", "2️⃣ Deuces (2의 합)", "2가 나온 주사위 눈의 합"),
+  ("threes", "3️⃣ Threes (3의 합)", "3이 나온 주사위 눈의 합"),
+  ("fours", "4️⃣ Fours (4의 합)", "4가 나온 주사위 눈의 합"),
+  ("fives", "5️⃣ Fives (5의 합)", "5가 나온 주사위 눈의 합"),
+  ("sixes", "6️⃣ Sixes (6의 합)", "6이 나온 주사위 눈의 합"),
 ]
-
-# 주사위 눈(1~6)별 실제 이미지 파일명 매핑
-DICE_IMAGE_FILES = {
-    1: "dice1.png",
-    2: "dice2.png",
-    3: "dice3.png",
-    4: "dice4.png",
-    5: "dice5.png",
-    6: "dice6.png",
-}
-
-# 상단 항목 키와 주사위 눈금 매핑
-UPPER_FACE_MAP = {
-    "aces": 1,
-    "deuces": 2,
-    "threes": 3,
-    "fours": 4,
-    "fives": 5,
-    "sixes": 6,
-}
-
-# 스몰 스트레이트 판정용 연속 4개 눈 부분집합 목록
-SMALL_STRAIGHT_SETS = (
-    {1, 2, 3, 4},
-    {2, 3, 4, 5},
-    {3, 4, 5, 6},
-)
-
-# 라지 스트레이트 판정용 연속 5개 눈 집합 목록
-LARGE_STRAIGHT_SETS = (
-    {1, 2, 3, 4, 5},
-    {2, 3, 4, 5, 6},
-)
-
-# 상단 점수판 항목 (1~6 눈금 합계, 합이 63점 이상이면 +35점 보너스)
-UPPER_CATEGORIES = [
-    ("aces", "1️⃣ Aces (1의 합)", "1이 나온 주사위 눈의 합"),
-    ("deuces", "2️⃣ Deuces (2의 합)", "2가 나온 주사위 눈의 합"),
-    ("threes", "3️⃣ Threes (3의 합)", "3이 나온 주사위 눈의 합"),
-    ("fours", "4️⃣ Fours (4의 합)", "4가 나온 주사위 눈의 합"),
-    ("fives", "5️⃣ Fives (5의 합)", "5가 나온 주사위 눈의 합"),
-    ("sixes", "6️⃣ Sixes (6의 합)", "6이 나온 주사위 눈의 합"),
+low_cats = [
+  ("choice", "🎯 Choice (초이스)", "조건 없이 주사위 5개 눈의 총합"),
+  ("four_kind", "🃏 4 of a Kind (포카드)", "같은 눈 4개 이상일 때 5개 총합"),
+  ("full_house", "🏠 Full House (풀하우스)", "같은 눈 3개+2개(또는 5개)일 때 총합"),
+  ("small_straight", "📏 S. Straight (15점)", "연속되는 눈 4개 이상일 때 15점"),
+  ("large_straight", "📐 L. Straight (30점)", "연속되는 눈 5개일 때 30점"),
+  ("yacht", "🏆 Yacht (50점)", "5개 눈이 모두 같을 때 50점"),
 ]
-
-# 하단 특수 족보 항목 (야추 다이스 표준 6종 족보)
-LOWER_CATEGORIES = [
-    ("choice", "🎯 Choice (초이스)", "조건 없이 주사위 5개 눈의 총합"),
-    ("four_kind", "🃏 4 of a Kind (포카드)", "같은 눈 4개 이상일 때 5개 총합"),
-    ("full_house", "🏠 Full House (풀하우스)", "같은 눈 3개+2개(또는 5개)일 때 총합"),
-    ("small_straight", "📏 S. Straight (15점)", "연속되는 눈 4개 이상일 때 15점"),
-    ("large_straight", "📐 L. Straight (30점)", "연속되는 눈 5개일 때 30점"),
-    ("yacht", "🏆 Yacht (50점)", "5개 눈이 모두 같을 때 50점"),
-]
-
-ALL_CATEGORIES = UPPER_CATEGORIES + LOWER_CATEGORIES
-CATEGORY_NAME_MAP = {key: name for key, name, _ in ALL_CATEGORIES}
+all_cats = up_cats + low_cats
+cat_names = {k: name for k, name, _ in all_cats}
 
 
-def get_dice_image_path(face_value: int) -> str | None:
-  """주사위 눈(1~6)에 해당하는 dice1.png ~ dice6.png 파일 경로를 찾아 반환하는 함수"""
-  if face_value not in DICE_IMAGE_FILES:
+# 주사위 눈(1~6)에 대응하는 이미지 파일 경로 탐색
+def get_dice_image_path(face: int) -> str | None:
+  fname = dice_files.get(face)
+  if not fname:
     return None
-
-  filename = DICE_IMAGE_FILES[face_value]
-  for folder in DICE_IMG_DIRS:
-    candidate = os.path.join(folder, filename)
-    if os.path.isfile(candidate):
-      return candidate
-
+  for folder in dice_dirs:
+    cand = os.path.join(folder, fname)
+    if os.path.isfile(cand):
+      return cand
   return None
 
 
+# 주사위 PNG 파일을 Base64 URI로 변환 및 캐싱
 @st.cache_data
-def get_image_data_uri(img_path: str) -> str:
-  """이미지 파일을 읽어 재실행 시에도 즉시 렌더링되도록 Base64 URI로 변환·캐싱하는 함수"""
-  with open(img_path, "rb") as f:
-    encoded = base64.b64encode(f.read()).decode("ascii")
-  return f"data:image/png;base64,{encoded}"
+def get_image_data_uri(path: str) -> str:
+  with open(path, "rb") as f:
+    enc = base64.b64encode(f.read()).decode("ascii")
+  return f"data:image/png;base64,{enc}"
 
 
-def init_yacht_state():
-  """야추 다이스 게임에 필요한 세션 상태 변수(yt_*)를 처음 한 번 초기화하는 함수"""
-  if "game_data" not in st.session_state:
-    st.session_state.game_data = dm.load_data()
-
-  if "yt_dice" not in st.session_state:
-    st.session_state.yt_dice = [0] * NUM_DICE
-  if "yt_kept" not in st.session_state:
-    st.session_state.yt_kept = [False] * NUM_DICE
-  if "yt_rolls_left" not in st.session_state:
-    st.session_state.yt_rolls_left = MAX_ROLLS
-  if "yt_round" not in st.session_state:
-    st.session_state.yt_round = 1
-  if "yt_scorecard" not in st.session_state:
-    st.session_state.yt_scorecard = {
-        key: None for key, _, _ in ALL_CATEGORIES
-    }
-  if "yt_history" not in st.session_state:
-    st.session_state.yt_history = []
-  if "yt_game_over" not in st.session_state:
-    st.session_state.yt_game_over = False
-
-
+# 점수판·주사위·라운드 상태를 초기 상태로 리셋
 def reset_yacht_game():
-  """'새 게임 시작' 버튼을 눌렀을 때 점수판과 주사위·기록 상태를 모두 초기화하는 함수"""
-  st.session_state.yt_dice = [0] * NUM_DICE
-  st.session_state.yt_kept = [False] * NUM_DICE
-  st.session_state.yt_rolls_left = MAX_ROLLS
+  st.session_state.yt_dice = [0] * n_dice
+  st.session_state.yt_kept = [False] * n_dice
+  st.session_state.yt_rolls_left = max_rolls
   st.session_state.yt_round = 1
-  st.session_state.yt_scorecard = {key: None for key, _, _ in ALL_CATEGORIES}
+  st.session_state.yt_scorecard = {k: None for k, _, _ in all_cats}
   st.session_state.yt_history = []
   st.session_state.yt_game_over = False
 
 
-def roll_dice():
-  """고정(Keep)하지 않은 주사위들만 1~6 사이로 굴리고 남은 굴림 횟수를 1 차감하는 함수"""
-  if (
-      st.session_state.yt_game_over
-      or st.session_state.yt_rolls_left <= 0
-      or all(st.session_state.yt_kept)
-  ):
-    return
+# 세션에 야추 상태가 없을 때만 최초 초기화
+def init_yacht_state():
+  if "game_data" not in st.session_state:
+    st.session_state.game_data = dm.load_data()
+  if "yt_dice" not in st.session_state:
+    reset_yacht_game()
 
-  for idx in range(NUM_DICE):
+
+# 고정(Keep)하지 않은 주사위만 무작위로 굴리고 남은 횟수 차감
+def roll_dice():
+  if st.session_state.yt_game_over or st.session_state.yt_rolls_left <= 0 or all(st.session_state.yt_kept):
+    return
+  for idx in range(n_dice):
     if not st.session_state.yt_kept[idx]:
       st.session_state.yt_dice[idx] = random.randint(1, 6)
-
   st.session_state.yt_rolls_left -= 1
 
 
+# 특정 주사위의 고정(Keep) 상태 토글
 def toggle_keep(idx: int):
-  """특정 주사위(idx)를 다음 굴림에서 유지할지(Keep) 해제할지 전환하는 함수"""
-  if (
-      st.session_state.yt_game_over
-      or st.session_state.yt_rolls_left == MAX_ROLLS
-      or st.session_state.yt_rolls_left <= 0
-  ):
+  if st.session_state.yt_game_over or st.session_state.yt_rolls_left in (0, max_rolls):
     return
-
   st.session_state.yt_kept[idx] = not st.session_state.yt_kept[idx]
 
 
+# 모든 주사위의 고정 상태 해제
 def unkeep_all():
-  """고정된 모든 주사위를 한 번에 고정 해제하는 편의 함수"""
-  st.session_state.yt_kept = [False] * NUM_DICE
+  st.session_state.yt_kept = [False] * n_dice
 
 
-def calculate_category_score(dice: list[int], category_key: str) -> int:
-  """현재 주사위 5개(dice)를 지정한 족보(category_key)에 기록할 때 얻는 점수를 계산하는 함수"""
-  if 0 in dice or len(dice) != NUM_DICE:
+# 주사위 5개의 눈 조합으로 특정 족보 점수 계산
+def calculate_category_score(dice: list[int], cat_k: str) -> int:
+  if 0 in dice or len(dice) != n_dice:
     return 0
+  if cat_k in up_faces:
+    face = up_faces[cat_k]
+    return dice.count(face) * face
 
-  # 1. 상단 항목 (Aces ~ Sixes): 해당 눈금만 골라 합산
-  if category_key in UPPER_FACE_MAP:
-    target_face = UPPER_FACE_MAP[category_key]
-    return dice.count(target_face) * target_face
-
-  counts = Counter(dice)
-  unique_faces = set(dice)
-  dice_sum = sum(dice)
-
-  # 2. 하단 특수 족보 판정
-  if category_key == "choice":
-    return dice_sum
-
-  if category_key == "four_kind":
-    return dice_sum if max(counts.values()) >= 4 else 0
-
-  if category_key == "full_house":
-    # 3개+2개 조합 또는 5개 모두 같은 눈(야추)일 때 성립
-    freq = sorted(counts.values())
-    return dice_sum if freq in ([2, 3], [5]) else 0
-
-  if category_key == "small_straight":
-    return (
-        15
-        if any(req.issubset(unique_faces) for req in SMALL_STRAIGHT_SETS)
-        else 0
-    )
-
-  if category_key == "large_straight":
-    return 30 if unique_faces in LARGE_STRAIGHT_SETS else 0
-
-  if category_key == "yacht":
-    return 50 if len(unique_faces) == 1 else 0
-
+  cnts, uniq, d_sum = Counter(dice), set(dice), sum(dice)
+  if cat_k == "choice":
+    return d_sum
+  if cat_k == "four_kind":
+    return d_sum if max(cnts.values()) >= 4 else 0
+  if cat_k == "full_house":
+    return d_sum if sorted(cnts.values()) in ([2, 3], [5]) else 0
+  if cat_k == "small_straight":
+    return 15 if any(req.issubset(uniq) for req in sm_straights) else 0
+  if cat_k == "large_straight":
+    return 30 if uniq in lg_straights else 0
+  if cat_k == "yacht":
+    return 50 if len(uniq) == 1 else 0
   return 0
 
 
+# 현재 주사위에서 성립한 특수 족보 목록 반환
 def detect_special_hands(dice: list[int]) -> list[str]:
-  """현재 굴려진 주사위에서 성립된 주요 특수 족보 이름을 높은 가치 순으로 반환하는 함수"""
   if 0 in dice:
     return []
-
-  achieved = []
+  hands = []
   if calculate_category_score(dice, "yacht") > 0:
-    achieved.append("🏆 야추 (50점)")
+    hands.append("🏆 야추 (50점)")
   if calculate_category_score(dice, "large_straight") > 0:
-    achieved.append("📐 라지 스트레이트 (30점)")
+    hands.append("📐 라지 스트레이트 (30점)")
   elif calculate_category_score(dice, "small_straight") > 0:
-    achieved.append("📏 스몰 스트레이트 (15점)")
+    hands.append("📏 스몰 스트레이트 (15점)")
   if calculate_category_score(dice, "full_house") > 0:
-    achieved.append(f"🏠 풀하우스 ({sum(dice)}점)")
+    hands.append(f"🏠 풀하우스 ({sum(dice)}점)")
   if calculate_category_score(dice, "four_kind") > 0:
-    achieved.append(f"🃏 포카드 ({sum(dice)}점)")
-  return achieved
+    hands.append(f"🃏 포카드 ({sum(dice)}점)")
+  return hands
 
 
-def calculate_totals(scorecard: dict) -> tuple[int, int, int, int]:
-  """현재 점수판을 기준으로 (상단 합계, 상단 보너스, 하단 합계, 전체 총점)을 계산하는 함수"""
-  upper_sum = sum(scorecard[key] or 0 for key, _, _ in UPPER_CATEGORIES)
-  bonus = BONUS_SCORE if upper_sum >= BONUS_THRESHOLD else 0
-  lower_sum = sum(scorecard[key] or 0 for key, _, _ in LOWER_CATEGORIES)
-  total_score = upper_sum + bonus + lower_sum
-  return upper_sum, bonus, lower_sum, total_score
+# 점수판 기준 (상단 합계, 상단 보너스, 하단 합계, 전체 총점) 계산
+def calculate_totals(sc: dict) -> tuple[int, int, int, int]:
+  up_sum = sum(sc[k] or 0 for k, _, _ in up_cats)
+  bonus = bonus_pts if up_sum >= bonus_lim else 0
+  low_sum = sum(sc[k] or 0 for k, _, _ in low_cats)
+  return up_sum, bonus, low_sum, up_sum + bonus + low_sum
 
 
-def select_category(category_key: str):
-  """플레이어가 선택한 족보 칸에 점수를 확정 기입하고 다음 라운드로 넘어가는 함수"""
+# 선택한 족보에 점수 확정 기입 및 다음 라운드(또는 게임 종료) 전환
+def select_category(cat_k: str):
   if (
-      st.session_state.yt_game_over
-      or st.session_state.yt_scorecard[category_key] is not None
-      or st.session_state.yt_rolls_left == MAX_ROLLS
+    st.session_state.yt_game_over
+    or st.session_state.yt_scorecard[cat_k] is not None
+    or st.session_state.yt_rolls_left == max_rolls
   ):
     return
 
-  current_dice = st.session_state.yt_dice.copy()
-  score = calculate_category_score(current_dice, category_key)
-  st.session_state.yt_scorecard[category_key] = score
-
+  cur_d = st.session_state.yt_dice.copy()
+  score = calculate_category_score(cur_d, cat_k)
+  st.session_state.yt_scorecard[cat_k] = score
   st.session_state.yt_history.append({
-      "라운드": f"{st.session_state.yt_round}R",
-      "주사위 조합": " · ".join(map(str, sorted(current_dice))),
-      "선택 족보": CATEGORY_NAME_MAP[category_key],
-      "획득 점수": f"+{score}점" if score > 0 else "0점 (버림)",
+    "라운드": f"{st.session_state.yt_round}R",
+    "주사위 조합": " · ".join(map(str, sorted(cur_d))),
+    "선택 족보": cat_names[cat_k],
+    "획득 점수": f"+{score}점" if score > 0 else "0점 (버림)",
   })
 
-  all_filled = all(
-      val is not None for val in st.session_state.yt_scorecard.values()
-  )
-  if all_filled:
+  if all(v is not None for v in st.session_state.yt_scorecard.values()):
     st.session_state.yt_game_over = True
-    _, _, _, final_total = calculate_totals(st.session_state.yt_scorecard)
-    is_win = final_total >= WIN_TARGET_SCORE
-    dm.record_game_result(
-        "yacht", is_win=is_win, score=final_total, lower_is_better=False
-    )
+    _, _, _, fin_tot = calculate_totals(st.session_state.yt_scorecard)
+    dm.record_game_result("yacht", is_win=(fin_tot >= win_score), score=fin_tot, lower_is_better=False)
     return
 
   st.session_state.yt_round += 1
-  st.session_state.yt_dice = [0] * NUM_DICE
-  st.session_state.yt_kept = [False] * NUM_DICE
-  st.session_state.yt_rolls_left = MAX_ROLLS
+  st.session_state.yt_dice = [0] * n_dice
+  st.session_state.yt_kept = [False] * n_dice
+  st.session_state.yt_rolls_left = max_rolls
 
 
-def render_single_die_visual(face_value: int, is_kept: bool, idx: int):
-  """
-  밝은 흰색 계열 주사위(dice1~6.png)가 라이트/다크 모드 어디서든 또렷하게 보이도록
-  진한 네이비 보드 타일 배경과 골드 KEEP 하이라이트를 입혀 렌더링하는 함수
-  """
-  img_path = get_dice_image_path(face_value)
-
-  if is_kept:
-    card_style = (
-        "background: linear-gradient(145deg, #1e3a8a, #172554);"
-        "border: 3px solid #f59e0b;"
-        "box-shadow: 0 6px 16px rgba(245, 158, 11, 0.35);"
+# 개별 주사위 이미지/placeholder 및 KEEP 하이라이트 카드 렌더링
+def render_single_die_visual(face: int, kept: bool, idx: int):
+  path = get_dice_image_path(face)
+  if kept:
+    style = (
+      "background: linear-gradient(145deg, #1e3a8a, #172554);"
+      "border: 3px solid #f59e0b; box-shadow: 0 6px 16px rgba(245, 158, 11, 0.35);"
     )
-    badge_html = (
-        f"<span style='display:inline-block; padding:2px 10px; border-radius:999px;"
-        f"background:#f59e0b; color:#111827; font-size:0.78rem; font-weight:800;'>"
-        f"🔒 KEEP · {face_value}</span>"
+    badge = (
+      f"<span style='display:inline-block; padding:2px 10px; border-radius:999px;"
+      f"background:#f59e0b; color:#111827; font-size:0.78rem; font-weight:800;'>🔒 KEEP · {face}</span>"
     )
   else:
-    card_style = (
-        "background: linear-gradient(145deg, #1e293b, #0f172a);"
-        "border: 2px solid #334155;"
-        "box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18);"
+    style = (
+      "background: linear-gradient(145deg, #1e293b, #0f172a);"
+      "border: 2px solid #334155; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18);"
     )
-    label_txt = (
-        f"주사위 {idx + 1} · 눈금 {face_value}"
-        if face_value > 0
-        else f"주사위 {idx + 1}"
-    )
-    badge_html = (
-        f"<span style='display:inline-block; padding:2px 10px; border-radius:999px;"
-        f"background:rgba(255,255,255,0.12); color:#e2e8f0; font-size:0.78rem; font-weight:600;'>"
-        f"{label_txt}</span>"
+    lbl_txt = f"주사위 {idx + 1} · 눈금 {face}" if face > 0 else f"주사위 {idx + 1}"
+    badge = (
+      f"<span style='display:inline-block; padding:2px 10px; border-radius:999px;"
+      f"background:rgba(255,255,255,0.12); color:#e2e8f0; font-size:0.78rem; font-weight:600;'>{lbl_txt}</span>"
     )
 
-  if img_path is not None:
-    data_uri = get_image_data_uri(img_path)
-    inner_html = (
-        f"<img src='{data_uri}' alt='dice {face_value}' "
-        f"style='width:92px; height:92px; object-fit:contain; display:block; margin:0 auto;' />"
+  if path is not None:
+    inner = (
+      f"<img src='{get_image_data_uri(path)}' alt='dice {face}' "
+      "style='width:92px; height:92px; object-fit:contain; display:block; margin:0 auto;' />"
     )
   else:
-    inner_html = (
-        "<div style='width:92px; height:92px; margin:0 auto; border:2px dashed #64748b; "
-        "border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center;'>"
-        "<span style='font-size:1.5rem;'>🎲</span>"
-        "<span style='font-size:0.78rem; font-weight:700; color:#cbd5e1; margin-top:2px;'>굴리기 전</span>"
-        "</div>"
+    inner = (
+      "<div style='width:92px; height:92px; margin:0 auto; border:2px dashed #64748b; "
+      "border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center;'>"
+      "<span style='font-size:1.5rem;'>🎲</span>"
+      "<span style='font-size:0.78rem; font-weight:700; color:#cbd5e1; margin-top:2px;'>굴리기 전</span>"
+      "</div>"
     )
 
   st.markdown(
-      f"<div style='padding:14px 8px 10px 8px; border-radius:14px; text-align:center; {card_style} margin-bottom:8px;'>"
-      f"{inner_html}"
-      f"<div style='margin-top:8px;'>{badge_html}</div>"
-      f"</div>",
-      unsafe_allow_html=True,
+    f"<div style='padding:14px 8px 10px 8px; border-radius:14px; text-align:center; {style} margin-bottom:8px;'>"
+    f"{inner}<div style='margin-top:8px;'>{badge}</div></div>",
+    unsafe_allow_html=True,
   )
 
 
+# 상단 주사위 5개 보드, 굴림/전체해제 버튼, 성립 족보 안내 출력
 def render_dice_panel():
-  """주사위 5개 보드, 굴림 상태 표시등, 고정/전체해제 버튼, 성립 족보 알림을 렌더링하는 함수"""
-  rolls_left = st.session_state.yt_rolls_left
-  has_rolled = rolls_left < MAX_ROLLS
-  all_kept = has_rolled and all(st.session_state.yt_kept)
-
-  # 남은 굴림 횟수를 직관적인 원형 표시등으로 표현
-  roll_dots = "🟢 " * rolls_left + "⚪ " * (MAX_ROLLS - rolls_left)
+  left = st.session_state.yt_rolls_left
+  rolled = left < max_rolls
+  all_k = rolled and all(st.session_state.yt_kept)
+  dots = ("🟢 " * left + "⚪ " * (max_rolls - left)).strip()
 
   with st.container(border=True):
-    col_title, col_unkeep, col_roll_btn = st.columns([2.2, 0.9, 1.3])
-    with col_title:
+    c_tit, c_unk, c_rbtn = st.columns([2.2, 0.9, 1.3])
+    with c_tit:
       st.subheader(f"🎲 라운드 {st.session_state.yt_round} 주사위 보드")
-      st.caption(f"남은 굴림 기회: {roll_dots.strip()} ({rolls_left} / {MAX_ROLLS}회)")
-
-    with col_unkeep:
+      st.caption(f"남은 굴림 기회: {dots} ({left} / {max_rolls}회)")
+    with c_unk:
       st.write("")
-      any_kept = any(st.session_state.yt_kept)
       if st.button(
-          "🔓 전체 해제",
-          disabled=(not any_kept or rolls_left <= 0 or st.session_state.yt_game_over),
-          use_container_width=True,
+        "🔓 전체 해제",
+        disabled=(not any(st.session_state.yt_kept) or left <= 0 or st.session_state.yt_game_over),
+        use_container_width=True,
       ):
         unkeep_all()
         st.rerun()
-
-    with col_roll_btn:
+    with c_rbtn:
       st.write("")
-      can_roll = (
-          not st.session_state.yt_game_over
-          and rolls_left > 0
-          and not all_kept
-      )
-      roll_label = (
-          "🔒 모두 고정됨"
-          if all_kept
-          else (
-              "🎲 첫 주사위 굴리기!"
-              if not has_rolled
-              else f"🎲 다시 굴리기 ({rolls_left}회 남음)"
-          )
-      )
-      if st.button(
-          roll_label,
-          type="primary",
-          disabled=not can_roll,
-          use_container_width=True,
-      ):
+      can_r = not st.session_state.yt_game_over and left > 0 and not all_k
+      r_lbl = "🔒 모두 고정됨" if all_k else ("🎲 첫 주사위 굴리기!" if not rolled else f"🎲 다시 굴리기 ({left}회 남음)")
+      if st.button(r_lbl, type="primary", disabled=not can_r, use_container_width=True):
         roll_dice()
         st.rerun()
 
-    dice_cols = st.columns(NUM_DICE)
-    for idx in range(NUM_DICE):
-      val = st.session_state.yt_dice[idx]
-      is_kept = st.session_state.yt_kept[idx]
-
-      with dice_cols[idx]:
-        render_single_die_visual(val, is_kept, idx)
-        keep_label = "🔒 고정 해제" if is_kept else "📌 고정하기"
-        can_keep = (
-            has_rolled
-            and rolls_left > 0
-            and not st.session_state.yt_game_over
-        )
-        if st.button(
-            keep_label,
-            key=f"yt_keep_{idx}",
-            type="primary" if is_kept else "secondary",
-            disabled=not can_keep,
-            use_container_width=True,
-        ):
+    d_cols = st.columns(n_dice)
+    for idx in range(n_dice):
+      val, kept = st.session_state.yt_dice[idx], st.session_state.yt_kept[idx]
+      with d_cols[idx]:
+        render_single_die_visual(val, kept, idx)
+        k_lbl = "🔒 고정 해제" if kept else "📌 고정하기"
+        can_k = rolled and left > 0 and not st.session_state.yt_game_over
+        if st.button(k_lbl, key=f"yt_keep_{idx}", type="primary" if kept else "secondary", disabled=not can_k, use_container_width=True):
           toggle_keep(idx)
           st.rerun()
 
-    # 주사위를 굴린 뒤 정렬된 눈 조합·총합·달성된 특수 족보를 한눈에 안내
-    if has_rolled and not st.session_state.yt_game_over:
-      sorted_str = " - ".join(map(str, sorted(st.session_state.yt_dice)))
-      dice_sum = sum(st.session_state.yt_dice)
-      specials = detect_special_hands(st.session_state.yt_dice)
-
-      if specials:
-        special_text = " · ".join(specials)
-        st.success(
-            f"✨ **성립된 특수 족보:** {special_text}  |  "
-            f"정렬 눈금: **`[{sorted_str}]`** (눈금 합: **{dice_sum}**)"
-        )
-      elif rolls_left == 0:
-        st.info(
-            f"👇 3번의 굴림을 모두 마쳤습니다! 아래 점수판에서 기록할 칸을 선택하세요.  |  "
-            f"정렬 눈금: **`[{sorted_str}]`** (눈금 합: **{dice_sum}**)"
-        )
+    if rolled and not st.session_state.yt_game_over:
+      s_str = " - ".join(map(str, sorted(st.session_state.yt_dice)))
+      d_sum = sum(st.session_state.yt_dice)
+      specs = detect_special_hands(st.session_state.yt_dice)
+      if specs:
+        st.success(f"✨ **성립된 특수 족보:** {' · '.join(specs)}  |  정렬 눈금: **`[{s_str}]`** (눈금 합: **{d_sum}**)")
+      elif left == 0:
+        st.info(f"👇 3번의 굴림을 모두 마쳤습니다! 아래 점수판에서 기록할 칸을 선택하세요.  |  정렬 눈금: **`[{s_str}]`** (눈금 합: **{d_sum}**)")
       else:
         st.info(
-            f"🔎 정렬 눈금: **`[{sorted_str}]`** (눈금 합: **{dice_sum}**) — "
-            "남길 주사위를 고정(📌)하고 다시 굴리거나, 바로 아래 점수판에 기록할 수 있습니다."
+          f"🔎 정렬 눈금: **`[{s_str}]`** (눈금 합: **{d_sum}**) — "
+          "남길 주사위를 고정(📌)하고 다시 굴리거나, 바로 아래 점수판에 기록할 수 있습니다."
         )
 
 
+# 기입 완료된 족보 칸의 점수 확정 배지 렌더링
 def render_recorded_badge(score: int):
-  """이미 기입 완료된 족보 칸을 미기입 버튼과 확실히 구분해 주는 고대비 확정 배지"""
   if score > 0:
-    bg = "rgba(16, 185, 129, 0.16)"
-    border = "1.5px solid #10b981"
-    color = "#10b981"
-    label = f"✅ {score}점 확정"
+    bg, bdr, col, lbl = "rgba(16, 185, 129, 0.16)", "1.5px solid #10b981", "#10b981", f"✅ {score}점 확정"
   else:
-    bg = "rgba(148, 163, 184, 0.14)"
-    border = "1px solid rgba(148, 163, 184, 0.4)"
-    color = "#94a3b8"
-    label = "➖ 0점 (버림)"
+    bg, bdr, col, lbl = "rgba(148, 163, 184, 0.14)", "1px solid rgba(148, 163, 184, 0.4)", "#94a3b8", "➖ 0점 (버림)"
 
   st.markdown(
-      f"<div style='height:38px; border-radius:8px; background:{bg}; border:{border}; color:{color};"
-      f"display:flex; align-items:center; justify-content:center; font-weight:800; font-size:0.9rem;'>"
-      f"{label}</div>",
-      unsafe_allow_html=True,
+    f"<div style='height:38px; border-radius:8px; background:{bg}; border:{bdr}; color:{col};"
+    f"display:flex; align-items:center; justify-content:center; font-weight:800; font-size:0.9rem;'>{lbl}</div>",
+    unsafe_allow_html=True,
   )
 
 
-def render_category_section(categories: list, max_open_preview: int):
-  """
-  점수판의 각 행을 (1) 확정 완료 배지, (2) 득점 가능 강조 버튼, (3) 0점 버리기 버튼 3단계로
-  명확하게 구분해 렌더링하는 함수
-  """
-  has_rolled = st.session_state.yt_rolls_left < MAX_ROLLS
-
-  for idx, (key, name, desc) in enumerate(categories):
+# 상단/하단 족보 목록의 각 행(완료 배지 또는 기입 버튼) 렌더링
+def render_category_section(cats: list, max_open: int):
+  rolled = st.session_state.yt_rolls_left < max_rolls
+  for idx, (k, name, desc) in enumerate(cats):
     if idx > 0:
+      st.markdown("<hr style='margin:6px 0; border:none; border-top:1px solid rgba(128,128,128,0.18);'/>", unsafe_allow_html=True)
+
+    rec = st.session_state.yt_scorecard[k]
+    prev = calculate_category_score(st.session_state.yt_dice, k)
+
+    c_nm, c_act = st.columns([2.2, 1.3])
+    with c_nm:
+      pref = "☑️ " if rec is not None else ""
+      op_st = "opacity:0.68;" if rec is not None else ""
       st.markdown(
-          "<hr style='margin:6px 0; border:none; border-top:1px solid rgba(128,128,128,0.18);'/>",
-          unsafe_allow_html=True,
+        f"<div style='{op_st}'><div style='font-weight:700; font-size:0.98rem;'>{pref}{name}</div>"
+        f"<div style='font-size:0.78rem; opacity:0.75;'>{desc}</div></div>",
+        unsafe_allow_html=True,
       )
-
-    recorded = st.session_state.yt_scorecard[key]
-    preview = calculate_category_score(st.session_state.yt_dice, key)
-
-    col_name, col_action = st.columns([2.2, 1.3])
-    with col_name:
-      title_prefix = "☑️ " if recorded is not None else ""
-      opacity_style = "opacity:0.68;" if recorded is not None else ""
-      st.markdown(
-          f"<div style='{opacity_style}'>"
-          f"<div style='font-weight:700; font-size:0.98rem;'>{title_prefix}{name}</div>"
-          f"<div style='font-size:0.78rem; opacity:0.75;'>{desc}</div>"
-          f"</div>",
-          unsafe_allow_html=True,
-      )
-
-    with col_action:
-      if recorded is not None:
-        render_recorded_badge(recorded)
-      elif not has_rolled or st.session_state.yt_game_over:
-        st.button(
-            "굴림 대기",
-            key=f"yt_wait_{key}",
-            disabled=True,
-            use_container_width=True,
-        )
+    with c_act:
+      if rec is not None:
+        render_recorded_badge(rec)
+      elif not rolled or st.session_state.yt_game_over:
+        st.button("굴림 대기", key=f"yt_wait_{k}", disabled=True, use_container_width=True)
       else:
-        # 점수를 얻을 수 있는 칸(>0)은 눈에 띄는 Primary 버튼으로, 0점 칸은 조용한 Secondary 버튼으로 분리
-        if preview > 0:
-          star = "⭐ " if (preview == max_open_preview and preview >= 15) else "✨ "
-          btn_label = f"{star}+{preview}점 기록"
-          btn_type = "primary"
+        if prev > 0:
+          star = "⭐ " if (prev == max_open and prev >= 15) else "✨ "
+          b_lbl, b_type = f"{star}+{prev}점 기록", "primary"
         else:
-          btn_label = "0점 (버리기)"
-          btn_type = "secondary"
+          b_lbl, b_type = "0점 (버리기)", "secondary"
 
-        if st.button(
-            btn_label,
-            key=f"yt_pick_{key}",
-            type=btn_type,
-            use_container_width=True,
-        ):
-          select_category(key)
+        if st.button(b_lbl, key=f"yt_pick_{k}", type=b_type, use_container_width=True):
+          select_category(k)
           st.rerun()
 
 
+# 상단·하단 12개 족보 점수판 및 KPI 요약 카드 렌더링
 def render_scoreboard():
-  """상단·하단 12개 족보 점수판과 상단 보너스 게이지·총점 현황을 렌더링하는 함수"""
-  scorecard = st.session_state.yt_scorecard
-  upper_sum, bonus, lower_sum, total_score = calculate_totals(scorecard)
+  sc = st.session_state.yt_scorecard
+  up_sum, bonus, low_sum, tot_s = calculate_totals(sc)
+  max_open = max((calculate_category_score(st.session_state.yt_dice, k) for k, _, _ in all_cats if sc[k] is None), default=0)
 
-  # 현재 아직 비어 있는 칸들 중 최대 예상 점수 계산 (고득점 추천 표시용)
-  open_previews = [
-      calculate_category_score(st.session_state.yt_dice, key)
-      for key, _, _ in ALL_CATEGORIES
-      if scorecard[key] is None
-  ]
-  max_open_preview = max(open_previews, default=0)
-
-  # 상단 요약 KPI 카드 4열
-  col_r, col_u, col_b, col_t = st.columns(4)
-  with col_r:
-    filled_cnt = sum(1 for v in scorecard.values() if v is not None)
-    st.metric("⏳ 진행 라운드", f"{st.session_state.yt_round} / {TOTAL_ROUNDS}", f"기입 {filled_cnt}/12칸")
-  with col_u:
-    remain_bonus = max(0, BONUS_THRESHOLD - upper_sum)
-    delta_txt = "보너스 달성!" if remain_bonus == 0 else f"보너스까지 -{remain_bonus}점"
-    st.metric("🔼 상단 합계", f"{upper_sum} / {BONUS_THRESHOLD}점", delta_txt)
-  with col_b:
-    st.metric("🎁 상단 보너스", f"+{bonus}점", f"하단 합계 {lower_sum}점")
-  with col_t:
-    goal_txt = (
-        "🎉 승리 목표 달성!"
-        if total_score >= WIN_TARGET_SCORE
-        else f"승리 목표 {WIN_TARGET_SCORE}점"
-    )
-    st.metric("🏅 현재 총점", f"{total_score}점", goal_txt)
+  cr, cu, cb, ct = st.columns(4)
+  with cr:
+    f_cnt = sum(1 for v in sc.values() if v is not None)
+    st.metric("⏳ 진행 라운드", f"{st.session_state.yt_round} / {tot_rounds}", f"기입 {f_cnt}/12칸")
+  with cu:
+    rem_b = max(0, bonus_lim - up_sum)
+    st.metric("🔼 상단 합계", f"{up_sum} / {bonus_lim}점", "보너스 달성!" if rem_b == 0 else f"보너스까지 -{rem_b}점")
+  with cb:
+    st.metric("🎁 상단 보너스", f"+{bonus}점", f"하단 합계 {low_sum}점")
+  with ct:
+    st.metric("🏅 현재 총점", f"{tot_s}점", "🎉 승리 목표 달성!" if tot_s >= win_score else f"승리 목표 {win_score}점")
 
   st.write("")
-
-  # 좌측(상단 1~6 + 보너스 게이지) / 우측(하단 특수 족보) 2열 배치
-  col_upper, col_lower = st.columns(2)
-  with col_upper:
+  c_up, c_low = st.columns(2)
+  with c_up:
     with st.container(border=True):
       st.markdown("#### 🔼 상단 항목 (1~6 눈금 합)")
-      progress_ratio = min(upper_sum / BONUS_THRESHOLD, 1.0)
-      st.progress(progress_ratio)
+      st.progress(min(up_sum / bonus_lim, 1.0))
       if bonus > 0:
-        st.caption(f"🎉 **상단 63점 달성 완료!** 보너스 **+{BONUS_SCORE}점**이 총점에 추가되었습니다.")
+        st.caption(f"🎉 **상단 63점 달성 완료!** 보너스 **+{bonus_pts}점**이 총점에 추가되었습니다.")
       else:
         st.caption(
-            f"💡 상단 6칸 합계가 **{BONUS_THRESHOLD}점** 이상이면 **+{BONUS_SCORE}점 보너스**! "
-            f"(현재 **{upper_sum}점**, {BONUS_THRESHOLD - upper_sum}점 남음)"
+          f"💡 상단 6칸 합계가 **{bonus_lim}점** 이상이면 **+{bonus_pts}점 보너스**! "
+          f"(현재 **{up_sum}점**, {bonus_lim - up_sum}점 남음)"
         )
-      render_category_section(UPPER_CATEGORIES, max_open_preview)
+      render_category_section(up_cats, max_open)
 
-  with col_lower:
+  with c_low:
     with st.container(border=True):
       st.markdown("#### 🔽 하단 특수 족보")
-      st.caption(
-          "💡 현재 주사위로 **득점이 가능한 칸은 강조 색상 버튼(`+점수 기록`)**으로 표시됩니다."
-      )
-      render_category_section(LOWER_CATEGORIES, max_open_preview)
+      st.caption("💡 현재 주사위로 **득점이 가능한 칸은 강조 색상 버튼(`+점수 기록`)**으로 표시됩니다.")
+      render_category_section(low_cats, max_open)
 
 
+# 야추 다이스 메인 UI 진입점
 def run():
-  """main.py 연결 및 단독 실행 시 호출되는 야추 다이스 메인 진입점 함수"""
   init_yacht_state()
 
-  col_header, col_reset = st.columns([3.5, 1])
-  with col_header:
+  c_hdr, c_rst = st.columns([3.5, 1])
+  with c_hdr:
     st.header("🏆 야추 다이스 (Yacht Dice)")
     st.markdown(
-        "라운드마다 주사위 5개를 **최대 3번** 굴리고 원하는 주사위를 **고정(📌 KEEP)**해 "
-        "**12개의 족보 점수판**을 완성하세요!"
+      "라운드마다 주사위 5개를 **최대 3번** 굴리고 원하는 주사위를 **고정(📌 KEEP)**해 "
+      "**12개의 족보 점수판**을 완성하세요!"
     )
-  with col_reset:
+  with c_rst:
     st.write("")
     if st.button("🔄 새 게임 시작", use_container_width=True):
       reset_yacht_game()
@@ -589,35 +385,27 @@ def run():
 
   st.divider()
 
-  # 게임 종료 시 최종 성적 및 승리 목표(150점) 달성 배너 출력
   if st.session_state.yt_game_over:
-    upper_sum, bonus, lower_sum, final_total = calculate_totals(
-        st.session_state.yt_scorecard
-    )
-    if final_total >= WIN_TARGET_SCORE:
+    up_sum, bonus, low_sum, fin_tot = calculate_totals(st.session_state.yt_scorecard)
+    if fin_tot >= win_score:
       st.balloons()
       st.success(
-          f"🎉 **승리 달성!** 최종 총점 **{final_total}점**으로 목표({WIN_TARGET_SCORE}점)를 돌파했습니다! "
-          f"*(상단 {upper_sum}점 + 보너스 {bonus}점 + 하단 {lower_sum}점 · JSON 기록 완료)*"
+        f"🎉 **승리 달성!** 최종 총점 **{fin_tot}점**으로 목표({win_score}점)를 돌파했습니다! "
+        f"*(상단 {up_sum}점 + 보너스 {bonus}점 + 하단 {low_sum}점 · JSON 기록 완료)*"
       )
     else:
       st.warning(
-          f"🏁 **게임 종료!** 최종 총점 **{final_total}점**을 기록했습니다. "
-          f"*(승리 기준 {WIN_TARGET_SCORE}점까지 {WIN_TARGET_SCORE - final_total}점 부족 · JSON 기록 완료)*"
+        f"🏁 **게임 종료!** 최종 총점 **{fin_tot}점**을 기록했습니다. "
+        f"*(승리 기준 {win_score}점까지 {win_score - fin_tot}점 부족 · JSON 기록 완료)*"
       )
 
-  # 1. 주사위 굴리기 및 고정(Keep) 보드
   render_dice_panel()
-
   st.write("")
-
-  # 2. 12개 족보 점수판
   render_scoreboard()
 
-  # 3. 라운드별 기록 내역 (접기/펼치기 지원으로 화면 복잡도 최소화)
   if st.session_state.yt_history:
     st.write("")
-    with st.expander(f"📋 라운드별 점수 기록 내역 ({len(st.session_state.yt_history)} / {TOTAL_ROUNDS}라운드)", expanded=st.session_state.yt_game_over):
+    with st.expander(f"📋 라운드별 점수 기록 내역 ({len(st.session_state.yt_history)} / {tot_rounds}라운드)", expanded=st.session_state.yt_game_over):
       st.table(st.session_state.yt_history)
 
 
