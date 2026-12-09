@@ -124,7 +124,7 @@ def run():
   init_tictactoe_state()
   apply_square_board_style()
 
-  st.header("⭕ 2. 틱택토")
+  st.header("⭕ 틱택토")
   st.markdown("3×3 정사각형 보드판에서 가로·세로·대각선 **3목**을 먼저 완성해 보세요!")
 
   c_p, c_ai = st.columns(2)
