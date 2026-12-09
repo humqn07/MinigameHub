@@ -39,7 +39,7 @@ def navigate_to(menu_name: str):
 def render_sidebar():
   data = st.session_state.game_data
   with st.sidebar:
-    st.title("🎮 Mini-Game Hub")
+    st.title("🎮 MiniGame-Hub")
     st.caption(f"접속 시간: {datetime.now().strftime('%H:%M')} | JSON 자동 저장")
     st.divider()
 
