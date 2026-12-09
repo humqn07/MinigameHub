@@ -593,7 +593,7 @@ def run():
       cheat_solve_current_board()
       st.rerun()
 
-  st.header("🧩 스도쿠 아케이드 (9x9 & 15x15 사무라이)")
+  st.header("🧩 스도쿠 (사무라이 & 릴레이)")
   st.caption("모든 보드가 표준 9x9(3x3 박스, 숫자 1~9)로 구성된 사무라이 & 릴레이 스도쿠에 도전하세요!")
   render_rules_guide()
 
