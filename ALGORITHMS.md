@@ -23,17 +23,17 @@ flowchart TD
     M -->|"importlib 동적 로딩 · run()"| G7["7. game_oddeven.py"]
     M -->|"importlib 동적 로딩 · run()"| G8["8. game_coin.py"]
     M -->|"importlib 동적 로딩 · run()"| G9["9. game_yacht.py"]
-    M -.->|"run() 미구현 시 render_placeholder()"| G10["10. game_tetris.py (구현 중)"]
+    M -->|"importlib 동적 로딩 · run()"| G10["10. game_sudoku.py"]
+    M -->|"importlib 동적 로딩 · run()"| G11["11. game_tetris.py"]
     M -->|"importlib 동적 로딩 · run()"| DB["dashboard.py (통합 통계 대시보드)"]
 
     M --> DM
-    G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9 -->|"dm.record_game_result()"| DM
-    G10 -.->|"tetris 키 사전 연동"| DM
+    G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9 & G10 & G11 -->|"dm.record_game_result()"| DM
     DB -->|"dm.load_data()"| DM
     DM <--> JSON
 ```
 
-### 1.2 전체 모듈 구현 현황 (12 / 13 완료 · `game_tetris.py` 설계 단계)
+### 1.2 전체 모듈 구현 현황 (14 / 14 완료 · 100%)
 
 | 구분 | 파일명 | 게임 키 (`game_key`) | 세션 접두사 | 기록 기준 (`lower_is_better`) | 상태 |
 | --- | --- | --- | --- | --- | --- |
@@ -48,7 +48,8 @@ flowchart TD
 | 7번 | `game_oddeven.py` | `oddeven` | `oddeven_` | `False` (최고 연승) | ✅ 완료 |
 | 8번 | `game_coin.py` | `coin` | `coin_` | `False` (최고 연승) | ✅ 완료 |
 | 9번 | `game_yacht.py` | `yacht` | `yt_` | `False` (최고 총점, 150점↑ 승리) | ✅ 완료 |
-| 10번 | `game_tetris.py` | `tetris` | `tet_` | `False` (최고 점수, 예정) | 🚧 구현 중 |
+| 10번 | `game_sudoku.py` | `sudoku` | `sud_` | `True` (최단 클리어 시간) | ✅ 완료 |
+| 11번 | `game_tetris.py` | `tetris` | `tet_` | `False` (최고 점수, 1000점↑ 승리) | ✅ 완료 |
 | 통계 | `dashboard.py` | - | `dash_` | 읽기 전용 (`dm.load_data()`) | ✅ 완료 |
 
 ---
@@ -216,14 +217,22 @@ flowchart TD
 
 ---
 
-### 3.10 `game_tetris.py` — 🧱 10. 테트리스 (🚧 구현 중 · 알고리즘 주석 설계)
-- **설계 자료구조 (`tet_` 접두사):** `tet_board` (20×10 2차원 정수 격자), `tet_current` (활성 블록 타입·회전·좌표), `tet_next_queue` (다음 블록 큐), `tet_hold` / `tet_hold_used` (홀드 보관함), `tet_score` / `tet_lines` / `tet_level`
-- **설계 알고리즘 (모듈 내 주석으로 정리, `def run():` 미구현 상태):**
-  1. **7-Bag 공정 블록 생성:** 7종 테트로미노(`I, O, T, S, Z, J, L`)를 가방 단위로 `random.shuffle`하여 장기 미출현/연속 중복 방지.
-  2. **행렬 90도 회전 & 벽 차기(Wall Kick):** 회전 변환 좌표 `(c, N - 1 - r)` 적용 후 충돌 시 오프셋 후보 `[(0,0), (0,-1), (0,+1), (0,-2), (0,+2), (-1,0)]`를 순차 검증.
-  3. **충돌 감지, 고스트 피스 & 하드 드롭:** 4칸 좌표 경계·점유 검사($O(1)$) 및 바닥 직전 착지 행(`ghost_row`) 시뮬레이션($O(R)$).
-  4. **줄 삭제 및 레벨링:** 꽉 찬 행 제거 후 상단 `[0]*10` 행 보충($O(R \cdot C)$), 1/2/3/4줄 차등 배점(`100/300/500/800 × 레벨`) 및 10줄 단위 낙하 가속.
-  5. **사전 연동 상태:** `data_manager.py`(`"tetris"`), `dashboard.py`(`get_game_metadata`), `main.py`(`🚧 구현 중` 카드 & `render_placeholder`) 사전 연결 완료.
+### 3.10 `game_sudoku.py` — 🧩 10. 스도쿠 (사무라이 & 릴레이)
+- **핵심 자료구조:** `all_mask = 0b1111111110`, `bit_cnt` (비트마스크 후보 카운트 테이블), `sam_cfg` (5단계 사무라이 1~4보드 배치), `rel_cfg` (1~5스테이지 릴레이 설정), `sud_` 세션 접두사
+- **알고리즘 흐름:**
+  1. **비트마스크 백트래킹 (`get_samurai_metadata`, 솔버):** 행·열·3×3 박스 후보를 9비트 마스크로 관리하고 `bit_cnt` MRV(최소 잔여 값) 휴리스틱으로 다중 겹침 격자(최대 15×15) 해를 생성·검증.
+  2. **듀얼 모드 & 시간 기록 (`record_sudoku_result`):** 사무라이/릴레이 클리어 시 소요 시간(초)을 `dm.record_game_result("sudoku", is_win=ok, score=score, lower_is_better=True)`로 저장.
+
+---
+
+### 3.11 `game_tetris.py` — 🧱 11. 테트리스
+- **핵심 자료구조:** `PIECES` (7종 블록 ID·회전 박스·상대 좌표·RGB 색상 딕셔너리), `tet_board` (20×10 2차원 정수 리스트), `tet_piece`, `tet_queue` (7-Bag 큐), `tet_hold` (보관함), `tet_logs` (세션 기록)
+- **알고리즘 흐름:**
+  1. **7-Bag 공정 블록 생성 (`make_bag`):** 7종 테트로미노(`I, O, T, S, Z, J, L`)를 `random.shuffle`로 한 묶음씩 섞어 장기 미출현과 편중을 방지.
+  2. **행렬 90도 회전 & 벽 차기 (`rotate_cells`, `try_kick`):** `N×N` 바운딩 박스 좌표 변환 `(c, box - 1 - r)`(시계) / `(box - 1 - c, r)`(반시계) 적용 후, 충돌 시 `KICK_OFFSETS` 6개 후보를 순차 검증해 자동 보정.
+  3. **충돌 감지, 고스트 피스 & 바닥 유예 (`can_place`, `ghost_row`, `extend_lock`):** 4칸 좌표 경계·점유 검사($O(1)$), 바닥 직전 착지 행 시뮬레이션($O(R)$), 바닥 접촉 후 최대 4회 이동·회전 시 착지 유예 시간 연장.
+  4. **줄 삭제 및 콤보/Back-to-Back 채점 (`clear_lines`, `calc_score`):** 꽉 찬 행 제거 후 상단 빈 행 보충($O(R \cdot C)$), 1/2/3/4줄 차등 배점(`100/300/500/800 × 레벨`), 연속 4줄 테트리스 1.5배 보너스, 연속 콤보(`50 × 콤보 × 레벨`), 10줄마다 낙하 주기 가속(`max(0.20, 0.80 - (level - 1) * 0.065)`초).
+  5. **순수 Python + NumPy 보드 렌더링 & 자동 전적 기록 (`draw_tile`, `board_img`, `mini_img`, `step_gravity`, `end_game`):** HTML/JS 없이 NumPy RGB 배열로 10×20 보드·고스트·HOLD·NEXT를 렌더링하고, `@st.fragment(run_every=0.25)` + `st.button(shortcut=...)`으로 자동 낙하 및 키보드(`← → ↑ ↓ Z Space H P`) 조작을 처리하며, 게임 오버 시 `tet_saved` 중복 방지 후 `dm.record_game_result("tetris", is_win=(score >= GOAL_SCORE), score=score, lower_is_better=False)`를 호출.
 
 ---
 
@@ -254,4 +263,4 @@ flowchart TD
 
 1. ✅ **초기 `best_score=None` 안전 표시 적용 완료:** `game_relay_math.py`, `game_oddeven.py`, `game_coin.py`에서 `요약.get('best_score') or 0`으로 보완해 첫 승리 전에도 `0연속`/`0연승`으로 정상 표시됨.
 2. ✅ **야추 다이스(`game_yacht.py`) 9번째 정식 게임 편입 및 시인성 개선 완료:** 12종 족보 점수 판정, 150점 승리 기준, `data_manager.py` 자동 마이그레이션 및 `dashboard.py` 통계 연동 완료.
-3. ✅ **테트리스(`game_tetris.py`) 설계 주석 및 10종 데이터셋 사전 연동 완료:** `main.py` 로비 `🚧 구현 중` 표시, `data_manager.py` 및 `dashboard.py` 10종 구조 확장, `AppTest` 통합 검증 통과.
+3. ✅ **테트리스(`game_tetris.py`) 순수 Python + NumPy 구현 및 11종(14개 모듈) `AppTest` 통합 검증 완료:** `game_sudoku.py` 포함 11종 게임과 대시보드까지 전체 14개 모듈 컴파일 및 `AppTest` 예외 0건 통과.

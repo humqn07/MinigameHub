@@ -86,20 +86,17 @@ flowchart LR
     end
 
     subgraph Games["미니게임 모듈 계층 (단일 진입점 run)"]
-        G9["정식 9종 게임 모듈 (baseball · tictactoe · minesweeper · updown · rps · relay_math · oddeven · coin · yacht)"]
-        G10["구현 중 모듈 (game_tetris.py · 알고리즘 주석 설계 단계)"]
+        G11["정식 11종 게임 모듈 (baseball · tictactoe · minesweeper · updown · rps · relay_math · oddeven · coin · yacht · sudoku · tetris)"]
     end
 
     subgraph Analytics["통계 시각화 계층"]
         DB["dashboard.py (NumPy · Pandas · Altair)"]
     end
 
-    M -->|"importlib 동적 로드 · run()"| G9
-    M -.->|"run() 미구현 시 render_placeholder()"| G10
+    M -->|"importlib 동적 로드 · run()"| G11
     M -->|"importlib 동적 로드 · run()"| DB
     M -->|"load_data / update_player_name"| DM
-    G9 -->|"record_game_result()"| DM
-    G10 -.->|"tetris 키 사전 연동 (구현 후 기록 예정)"| DM
+    G11 -->|"record_game_result()"| DM
     DB -->|"load_data() 읽기 전용"| DM
     DM -->|"UTF-8 자동 저장 (Write)"| JSON
     JSON -->|"전적 · 로그 로드 (Read)"| DM
@@ -110,31 +107,31 @@ flowchart LR
 ## 📊 3. 현재 개발 현황 (Development Status)
 
 > **기준일:** 2026년 12월  
-> **요약:** 코어 시스템, **정식 9종 미니게임**, **통합 통계 대시보드**까지 **12개 모듈 구현 및 `AppTest` 통합 검증 완료** 상태이며, 10번째 게임인 **🧱 테트리스(`game_tetris.py`)**의 알고리즘 설계 및 데이터셋(`data_manager.py` · `dashboard.py`) 사전 연동이 완료되었습니다.
+> **요약:** 코어 시스템, **정식 11종 미니게임(야추 다이스·스도쿠·테트리스 포함)**, **통합 통계 대시보드**까지 **전체 14개 모듈 구현 및 `AppTest` 통합 검증 완료(100%)** 상태입니다.
 
 ### 3.1 모듈별 상세 진행 현황
 
 | 구분 | 모듈 파일명 | 화면명 / 게임 키 | 세션 접두사 | 최고 기록 갱신 기준 | 상태 | 주요 구현 내용 |
 | :---: | :--- | :--- | :---: | :--- | :---: | :--- |
-| **코어** | `main.py` | 메인 허브 로비 | `game_data`, `current_menu` | - | ✅ **완료** | 동적 모듈 바인딩, 4열 게임 카드 그리드(10종), 최근 5판 로그 피드 |
-| **코어** | `data_manager.py` | 공용 데이터 매니저 | `game_data` | 양방향 지원 | ✅ **완료** | `game_records.json` 자동 생성·누락 키 마이그레이션(10종)·닉네임/전적 동기화 |
-| **통계** | `dashboard.py` | 통합 통계 대시보드 | `dash_` | 읽기 전용 | ✅ **완료** | 10종 성적 카드, NumPy KPI, Pandas 비교표, Altair 차트(다크모드 라벨 대비) |
+| **코어** | `main.py` | 메인 허브 로비 | `game_data`, `current_menu` | - | ✅ **완료** | 동적 모듈 바인딩, 4열 게임 카드 그리드(11종), 최근 5판 로그 피드 |
+| **코어** | `data_manager.py` | 공용 데이터 매니저 | `game_data` | 양방향 지원 | ✅ **완료** | `game_records.json` 자동 생성·누락 키 마이그레이션(11종)·닉네임/전적 동기화 |
+| **통계** | `dashboard.py` | 통합 통계 대시보드 | `dash_` | 읽기 전용 | ✅ **완료** | 11종 성적 카드, NumPy KPI, Pandas 비교표, Altair 차트(다크모드 라벨 대비) |
 | **게임 1** | `game_baseball.py` | ⚾ 숫자 야구 (`baseball`) | `bb_` | 최소 시도 횟수 (`True`) | ✅ **완료** | 중복 없는 3자리 난수, 3단계 입력 검증, S/B/OUT 판정(9회 제한) |
 | **게임 2** | `game_tictactoe.py` | ⭕ 틱택토 (`tictactoe`) | `ttt_` | 최소 착수 횟수 (`True`) | ✅ **완료** | 3×3 보드, 공격→수비→탐색 3단계 휴리스틱 AI, 착수 딜레이 연출 |
 | **게임 3** | `game_minesweeper.py` | 💣 지뢰찾기 (`minesweeper`) | `ms_` | 승패 기록 (`score=None`) | ✅ **완료** | 초/중/고급(지뢰 5/11/19개), 첫 수 안전 보장, BFS 개방, 코드 열기, 안개(`❓`)·힌트 |
 | **게임 4** | `game_updown.py` | 🔢 업 앤 다운 (`updown`) | `ud_` | 최소 시도 횟수 (`True`) | ✅ **완료** | 0~1000 커스텀 범위, 이진 탐색 기반 유동 기회 산출, 4단계 온도 힌트 |
-| **게임 5** | `game_rps.py` | ✊ 가위바위보 (`rps`) | `rps_` | 최고 연승 (`False`) | ✅ **완료** | 상수 시간 승패 판정, 콜백 즉시 반영, NumPy 누적 승률 라인 차트 |
+| **게임 5** | `game_rps.py` | ✊ 가위바위보 (`rps`) | `rps_` | 최고 연승 (`False`) | ✅ **완료** | 포인트·패시브 확률 강화·상점 아이템 시스템, 연승 기록 저장 |
 | **게임 6** | `game_relay_math.py` | ➕ 주사위 합 연속 맞추기 (`relay_math`) | `dice_` | 최고 연속 정답 (`False`) | ✅ **완료** | 다면체 주사위(D6~D20, 2~4개) 설정, 실시간 타임어택, 풀이 시간 분석 |
 | **게임 7** | `game_oddeven.py` | 🎲 홀짝 맞추기 (`oddeven`) | `oddeven_` | 최고 연승 (`False`) | ✅ **완료** | '운 모드'(6면체 2개) & '머리 모드'(제한시간 다면체 암산) 듀얼 모드 |
 | **게임 8** | `game_coin.py` | 🪙 동전 던지기 (`coin`) | `coin_` | 최고 연승 (`False`) | ✅ **완료** | 앞/뒤 독립 시행 예측, 연승 추적, NumPy 출현 비율 및 세션 기록표 |
 | **게임 9** | `game_yacht.py` | 🏆 야추 다이스 (`yacht`) | `yt_` | 최고 총점 (`False`, 150점↑ 승리) | ✅ **완료** | 12종 족보 점수 판정, 상단 63점(+35점) 보너스, 주사위 이미지·고대비 시인성 UI |
-| **게임 10** | `game_tetris.py` | 🧱 테트리스 (`tetris`) | `tet_` | 최고 점수 (`False`, 예정) | 🚧 **구현 중** | 7-Bag·행렬 회전/Wall Kick·고스트 피스·줄 삭제 알고리즘 주석 설계 및 데이터셋 사전 연동 완료 |
+| **게임 10** | `game_sudoku.py` | 🧩 스도쿠 (`sudoku`) | `sud_` | 최단 클리어 시간 (`True`) | ✅ **완료** | 비트마스크 백트래킹 퍼즐 생성, 5단계 난이도 사무라이(최대 15×15) & 릴레이 모드 |
+| **게임 11** | `game_tetris.py` | 🧱 테트리스 (`tetris`) | `tet_` | 최고 점수 (`False`, 1000점↑ 승리) | ✅ **완료** | 순수 Python + NumPy 보드, `@st.fragment` 자동 낙하, 단축키 버튼, 7-Bag·Wall Kick·고스트·홀드 |
 
-### 3.2 개발 마일스톤 (Completed & Planned Milestones)
+### 3.2 개발 마일스톤 (Completed Milestones)
 - [x] 코어 라우터(`main.py`) 및 JSON 영구 저장·자동 마이그레이션 모듈(`data_manager.py`) 구축
-- [x] 미니게임 9종(야추 다이스 포함) 전체 구현 및 통합 통계 대시보드(`dashboard.py`) 정식 연동 완료
-- [x] 테트리스(`game_tetris.py`) 알고리즘 주석 설계, 메인 로비 `🚧 구현 중` 카드 표시 및 `data_manager.py`·`dashboard.py` 데이터셋 사전 연동
-- [ ] **테트리스(`game_tetris.py`) 본 구현**: 10×20 보드, 7-Bag, 회전/Wall Kick, 줄 삭제 및 `def run():` UI 구현
+- [x] 미니게임 10종(야추 다이스·스도쿠 포함) 및 통합 통계 대시보드(`dashboard.py`) 정식 연동 완료
+- [x] **테트리스(`game_tetris.py`) 본 구현 완료**: 순수 Python + NumPy RGB 보드, `@st.fragment` 자동 중력 낙하, 키보드 단축키 버튼(`st.button(shortcut=...)`), 7-Bag·Wall Kick·고스트 피스·홀드, 1,000점 승리 기준 자동 JSON 저장 및 `AppTest` 검증 완료
 
 ---
 
@@ -167,11 +164,14 @@ flowchart LR
 9. **🏆 야추 다이스 (`game_yacht.py`)**
    - 라운드당 최대 3번 주사위 5개를 굴리고 원하는 주사위를 고정(📌 KEEP)하며 상단 6종(`Aces~Sixes`, 63점 이상 시 `+35점` 보너스) 및 하단 특수 6종(`Choice`, `4 of a Kind`, `Full House`, `S. Straight`, `L. Straight`, `Yacht`) 점수판을 채우는 전략 주사위 게임입니다.
    - `150점` 이상 달성 시 승리로 기록되며, 고대비 주사위 보드·특수 족보 실시간 감지 배너·3단계 점수판(확정 배지/득점 강조 버튼/0점 버리기)을 제공합니다.
-10. **🧱 테트리스 (`game_tetris.py`) — *[🚧 구현 중]***
-    - 10×20 보드, 7-Bag 공정 블록 생성, 행렬 90도 회전 및 Wall Kick, 고스트 피스·하드 드롭, 줄 삭제 및 레벨 가속 알고리즘 설계 주석이 작성되어 있으며, `data_manager.py`와 `dashboard.py`에 `tetris` 키가 사전 연동되어 있습니다.
+10. **🧩 스도쿠 (`game_sudoku.py`)**
+    - 비트마스크 기반 백트래킹으로 생성한 5단계 난이도 퍼즐로, 다중 9×9 보드가 겹치는 **사무라이 스도쿠(최대 15×15)**와 연속 클리어 **스테이지 릴레이 모드**를 지원하며 최단 클리어 시간(초)을 기록합니다.
+11. **🧱 테트리스 (`game_tetris.py`)**
+    - HTML/JS 없이 100% 순수 Python + NumPy RGB 보드 이미지 + `@st.fragment` 자동 중력 낙하로 구현한 10×20 테트리스로, 7-Bag 공정 블록 생성, 행렬 90도 회전 및 Wall Kick, 고스트 피스·하드 드롭·홀드(`H`), 바닥 유예 이동, Back-to-Back 테트리스 및 콤보 가산점을 지원합니다.
+    - 시작 레벨(Lv.1~10) 선택과 키보드 단축키(`← → ↑ ↓ Z Space H P`) 겸용 조작 버튼을 제공하며, `1,000점` 이상 달성 시 승리로 자동 기록됩니다.
 
 ### 📊 통합 통계 대시보드 (`dashboard.py`)
-- **10종 게임 성적 카드**: 게임별 시도 횟수, 승리 수, 승률 프로그레스 바, 최고 기록을 4열 카드 그리드로 요약.
+- **11종 게임 성적 카드**: 게임별 시도 횟수, 승리 수, 승률 프로그레스 바, 최고 기록을 4열 카드 그리드로 요약.
 - **종합 핵심 지표(KPI) & 비교 요약표**: 총 플레이 수, 총 승리, 전체 평균 승률, 최다 플레이/최고 승률 게임 자동 도출.
 - **Altair 인터랙티브 시각화**: 상세 툴팁이 포함된 게임별 시도 횟수·승률 막대 차트 및 `시도 횟수 × 승률` 추세 연결 산점도 제공.
 
@@ -193,7 +193,8 @@ MinigameHub/
 ├── game_oddeven.py         # [게임 7] 홀짝 맞추기 (운/머리 듀얼 모드)
 ├── game_coin.py            # [게임 8] 동전 던지기
 ├── game_yacht.py           # [게임 9] 야추 다이스 (12종 족보 점수판 · 이미지 UI)
-├── game_tetris.py          # [게임 10 · 구현 중] 테트리스 알고리즘 설계 주석 문서
+├── game_sudoku.py          # [게임 10] 스도쿠 (사무라이 & 릴레이 5단계 난이도)
+├── game_tetris.py          # [게임 11] 테트리스 (7-Bag · 홀드/고스트 · NumPy 보드)
 ├── dices/                  # 야추 다이스용 주사위 눈 이미지 에셋 (dice1.png ~ dice6.png)
 ├── game_records.json       # 플레이어 닉네임, 요약 전적, 상세 로그 영구 저장 파일
 ├── .gitignore              # 캐시(__pycache__), 가상환경(.venv), 로컬 배치 파일(*.bat) 제외 설정
