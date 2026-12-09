@@ -157,7 +157,7 @@ def render_narrowed_range_bar():
 def run():
   init_updown_state()
 
-  st.header("🔢 4. 업 앤 다운")
+  st.header("🔢 업 앤 다운")
   st.markdown(
     "**0 ~ 1000** 사이에서 원하는 숫자 범위를 바(Bar)로 자유롭게 설정해 보세요! "
     "설정한 범위 크기에 따라 **최대 입력 횟수가 유동적으로 자동 조절**됩니다."
