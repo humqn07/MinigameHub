@@ -392,7 +392,7 @@ def run():
   init_minesweeper_state()
   is_adv = diffs[st.session_state.ms_difficulty][3] > 0
 
-  st.header("💣 3. 지뢰찾기")
+  st.header("💣 지뢰찾기")
   st.markdown(
     "넓어진 보드와 촘촘한 지뢰밭에서 **모든 안전한 칸**을 열어보세요!\n"
     "- **⚡ 코드 열기**: 열린 숫자 주변에 숫자만큼 `🚩`을 꽂은 뒤 **그 숫자를 다시 클릭**하면 주변 칸이 한 번에 열립니다. *(오답 깃발이면 즉시 폭발!)*\n"
