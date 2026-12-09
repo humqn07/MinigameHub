@@ -40,7 +40,7 @@ def judge_strike_ball(secret: list, g_str: str) -> tuple[int, int]:
 def run():
   init_baseball_state()
 
-  st.header("⚾ 1. 숫자 야구 게임")
+  st.header("⚾ 숫자 야구 게임")
   st.markdown("컴퓨터가 생각한 **1~9 사이의 중복 없는 3자리 숫자**를 **최대 9번** 안에 맞혀보세요!")
 
   c_inf, c_btn = st.columns([3, 1])
