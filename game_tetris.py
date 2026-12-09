@@ -433,7 +433,7 @@ def mini_img(kinds: list[str | None], rows_box: int = 4, dimmed: bool = False) -
 def run():
     init_state()
 
-    st.header("🧱 11. 테트리스 (Tetris)")
+    st.header("🧱 테트리스 (Tetris)")
     st.caption(
         f"방향키(← → ↑ ↓)·Space 단축키 또는 조작 버튼으로 블록을 쌓아 **{GOAL_SCORE:,}점 이상** 달성 시 승리! "
         "게임 종료 시 전적이 자동 저장됩니다."
