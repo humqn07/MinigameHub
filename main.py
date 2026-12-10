@@ -169,7 +169,7 @@ def main():
     "⭕ 틱택토": load_module_runner("game_tictactoe", "틱택토"),
     "💣 지뢰찾기": load_module_runner("game_minesweeper", "지뢰찾기"),
     "🔢 업 앤 다운": load_module_runner("game_updown", "업 앤 다운"),
-    "✊ 가위바위보": load_module_runner("game_rps", "가위바위보"),
+    "✊ 성장형 가위바위보": load_module_runner("game_rps", "가위바위보"),
     "🏆 야추 다이스": load_module_runner("game_yacht", "야추 다이스"),
     "🧩 스도쿠 (사무라이 & 릴레이)": load_module_runner("game_sudoku", "스도쿠"),
     "🧱 테트리스": load_module_runner("game_tetris", "테트리스"),
