@@ -5,7 +5,7 @@ import streamlit as st
 
 JSON_FILE_PATH = "game_records.json"  # 공용 JSON 기록 파일 경로
 
-# 11종 게임 표준 키 목록
+# 8종 게임 표준 키 목록
 GAME_KEYS = [
   "baseball",
   "tictactoe",
