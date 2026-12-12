@@ -6,7 +6,7 @@ import streamlit as st
 import data_manager as dm
 
 
-# 전체 11종 게임의 아이콘·표시명·차트 색상·마커 메타데이터 반환
+# 전체 8종 게임의 아이콘·표시명·차트 색상·마커 메타데이터 반환
 def get_game_metadata():
   return {
     "baseball": {"아이콘": "⚾", "이름": "숫자 야구 게임", "표시명": "⚾ 숫자 야구 게임", "짧은이름": "숫자야구", "색상": "#E63946", "마커": "circle"},
